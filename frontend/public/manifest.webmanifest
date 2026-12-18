@@ -1,0 +1,10 @@
+{
+  "name": "Отсчёт · Показания счётчиков",
+  "short_name": "Отсчёт",
+  "lang": "ru",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#edeff2",
+  "theme_color": "#ffffff",
+  "icons": [{"src":"/mark.svg","sizes":"any","type":"image/svg+xml"}]
+}

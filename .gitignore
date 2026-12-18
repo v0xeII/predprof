@@ -1,0 +1,31 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.secret_key
+*.pem
+*.key
+
+# Local data and Python environments
+/backend/data/
+*.db
+*.db-*
+*.sqlite*
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+coverage/
+*.log
+
+# Editor and design workspace
+.impeccable/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

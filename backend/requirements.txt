@@ -1,0 +1,13 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+sqlalchemy>=2.0.36
+pydantic>=2.10.0
+python-multipart>=0.0.18
+opencv-python-headless>=4.10.0
+numpy>=2.0.0
+Pillow>=11.0.0
+rapidocr>=3.0.0
+onnxruntime>=1.20.0
+openpyxl>=3.1.5
+httpx>=0.28.0
+pytest>=8.3.0
