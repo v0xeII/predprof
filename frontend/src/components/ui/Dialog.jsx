@@ -12,12 +12,12 @@ export function DialogContent({ className, title, description, children, ...prop
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 backdrop-blur-[1px]" />
       <DialogPrimitive.Content
         className={cn(
-          'app-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100%-32px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-[20px] border border-border bg-surface text-ink shadow-[0_20px_50px_rgba(0,0,0,0.12)] overflow-y-auto max-h-[90dvh]',
+          'app-dialog fixed left-1/2 top-1/2 z-50 w-[calc(100%-32px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2 rounded-[20px] bg-surface text-ink shadow-[0_20px_50px_rgba(0,0,0,0.12)] overflow-y-auto max-h-[90dvh]',
           className,
         )}
         {...props}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-4 sm:px-6 py-4">
+        <div className="flex items-start justify-between gap-4 px-4 sm:px-6 pt-4">
           <div className="min-w-0">
             <DialogPrimitive.Title className="text-[20px] font-semibold leading-snug tracking-[-0.015em]">
               {title}

@@ -21,7 +21,7 @@ export function FlapReadout({
   const sizeClass = size === 'lg' ? 'dial-cell--lg' : size === 'sm' ? 'dial-cell--sm' : 'dial-cell--md';
 
   return (
-    <span className={cn('inline-flex items-center gap-[3px] whitespace-nowrap', className)}>
+    <span className={cn('inline-flex items-center gap-px whitespace-nowrap', className)}>
       {intDigits.map((d, i) => (
         <span key={`i-${i}`} className={cn('dial-cell', sizeClass)}>
           {d}
@@ -29,14 +29,7 @@ export function FlapReadout({
       ))}
       {decDigits.length > 0 && (
         <>
-          <span
-            className={cn(
-              'font-mono-num font-medium text-soft px-[1px] self-end leading-none',
-              size === 'lg' ? 'text-xl pb-1' : size === 'md' ? 'text-base pb-0.5' : 'text-sm',
-            )}
-          >
-            ,
-          </span>
+          <span className="dial-cell">,</span>
           {decDigits.map((d, i) => (
             <span key={`d-${i}`} className={cn('dial-cell dial-cell--dec', sizeClass)}>
               {d}

@@ -40,14 +40,14 @@ export function MeterVisual({ meter, item }) {
     const dirs = [1, -1, 1, -1];
 
     return (
-      <div className="overflow-hidden rounded-[8px] border border-[#E5E5E2] bg-[var(--color-subtle)] aspect-[16/10] w-full">
+      <div className="aspect-[16/10] w-full">
         <svg
           viewBox="0 0 640 400"
           className="h-full w-full block"
           role="img"
           aria-label="Распознавание стрелочных циферблатов"
         >
-          <rect width="640" height="400" fill="var(--color-subtle)" />
+          <rect width="640" height="400" fill="none" />
           <text
             x="32"
             y="42"
@@ -70,7 +70,7 @@ export function MeterVisual({ meter, item }) {
           >
             № {meter?.serial_number || '—'}
           </text>
-          <line x1="32" y1="58" x2="608" y2="58" stroke="#E5E5E2" strokeWidth="1" />
+          <line x1="32" y1="58" x2="608" y2="58" stroke="var(--color-border)" strokeWidth="1" />
 
           {dialDigits.map((ch, idx) => {
             const d = Number(ch) || 0;

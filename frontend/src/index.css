@@ -27,6 +27,7 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
+  background: var(--color-canvas);
   --color-surface: #171d28;
   --color-subtle: #202836;
   --color-soft: #bdc8db;
@@ -88,15 +89,12 @@
   }
 }
 @media (max-width: 360px) {
-  .brand::after {
+  .brand[data-demo="true"]::after {
     display: none;
   }
   .header-inner {
     gap: 8px;
   }
-}
-:root[data-theme='dark'] .dial-cell:not(.dial-cell--dec) {
-  background: #33425b;
 }
 :root[data-theme='dark'] ::selection {
   background: #284e80;
@@ -108,12 +106,9 @@
 :root[data-theme='dark'] .ghost:hover {
   color: var(--color-accent);
 }
-:root[data-theme='dark'] .danger.btn {
-  border-color: #763643;
-}
 @layer base {
   html {
-    background: var(--color-canvas);
+    background: var(--color-surface);
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 16px;
@@ -172,6 +167,7 @@
   .btn:active {
     transform: scale(0.97);
   }
+  label:has(input[type="file"]:focus-visible),
   :focus-visible,
   label.btn:focus-within {
     outline: 3px solid #337bfc;
@@ -238,18 +234,12 @@
   .primary {
     color: white;
     background: var(--color-action);
-    box-shadow:
-      0 2px 4px #164ab61c,
-      inset 0 1px #ffffff38;
   }
   .primary:hover {
     background: #1048d3;
   }
   .secondary {
-    color: var(--color-ink);
-    background: var(--color-surface);
-    border-color: var(--color-line);
-    box-shadow: 0 1px 2px #12255508;
+    color: var(--color-accent);
   }
   .secondary:hover,
   .ghost:hover {
@@ -258,7 +248,6 @@
   }
   .danger.btn {
     color: var(--color-negative);
-    border-color: #facaca;
   }
   .danger.btn:hover {
     background: var(--color-negativebg);
@@ -274,8 +263,8 @@
     height: 44px;
     width: 100%;
     min-width: 0;
-    background-color: var(--color-surface);
-    border: 1px solid var(--color-line);
+    background-color: var(--color-subtle);
+    border: 0;
     border-radius: 10px;
     padding: 0 12px;
     font-size: 14px;
@@ -283,12 +272,11 @@
     text-overflow: ellipsis;
   }
   .ui-input:hover {
-    border-color: #91a5c5;
+    background-color: color-mix(in srgb, var(--color-subtle) 80%, var(--color-line));
   }
   .ui-input:focus {
-    outline: 3px solid #2066ff24;
+    outline: 2px solid var(--color-accent);
     outline-offset: 0;
-    border-color: var(--color-accent);
   }
   .ui-input::placeholder {
     color: var(--color-muted);
@@ -297,10 +285,6 @@
     font-variant-numeric: tabular-nums;
   }
   .panel {
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    box-shadow: 0 2px 4px #24355b04;
-    border-radius: 20px;
     min-width: 0;
   }
   .empty {
@@ -319,9 +303,16 @@
     margin-bottom: 24px;
   }
   .section-title {
-    padding: 24px 28px;
+    padding-block: 16px;
   }
-  .resource,
+  .resource {
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--color-chart);
+    width: 24px;
+    height: 24px;
+  }
   .avatar {
     display: grid;
     place-items: center;
@@ -333,8 +324,7 @@
     border-radius: 14px;
   }
   .resource.electricity {
-    color: #ed9816;
-    background: var(--color-warnbg);
+    color: #dc8500;
   }
   .badge,
   .status {
@@ -355,14 +345,6 @@
     border-radius: 50%;
     background: currentColor;
   }
-  .status {
-    padding: 5px 10px;
-    background: var(--color-subtle);
-    border-radius: 8px;
-  }
-  .status.normal {
-    background: var(--color-positivebg);
-  }
   .status.normal,
   .badge.ok {
     color: var(--color-positive);
@@ -373,9 +355,6 @@
   }
   .badge.danger {
     color: var(--color-negative);
-  }
-  .status.check {
-    background: var(--color-warnbg);
   }
   .status.check,
   .badge.warning,
@@ -395,16 +374,10 @@
       margin-bottom: 16px;
       gap: 8px;
     }
-    .section-title {
-      padding: 16px;
-    }
     .link {
       font-size: 13px;
       min-height: 44px;
       gap: 4px;
-    }
-    .panel {
-      border-radius: 16px;
     }
   }
 }
@@ -604,7 +577,7 @@
     width: 31px;
     height: 31px;
   }
-  .brand::after {
+  .brand[data-demo="true"]::after {
     content: 'Демо';
     color: var(--color-muted);
     letter-spacing: 0;
