@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { UnavailableMeter } from '../components/UnavailableMeter';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   ResponsiveContainer,
@@ -13,28 +14,51 @@ import {
 } from 'recharts';
 import { Camera, Download } from 'lucide-react';
 import { toast } from 'sonner';
-import { readingsApi } from '../api/client';
+import { readingsApi, isDemo } from '../api/client';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { FlapReadout } from '../components/FlapReadout';
-import { formatRuDate, formatRuNumber, unitForType, displayModeLabel } from '../lib/utils';
+import { newestFirst, formatRuDate, formatRuNumber, unitForType, displayModeLabel } from '../lib/utils';
 
-export default function MeterHistoryPage({ meters = [], readings = [], settings, onDataChanged }) {
+export default function MeterHistoryPage({ archive = [], ...props }) {
+  const [params] = useSearchParams();
+  const archived = archive.find(m => String(m.id) === params.get('meterId'));
+  if (!archived) return <History {...props} />;
+  return <ArchivedHistory key={archived.id} meter={archived} settings={props.settings} />;
+}
+
+function ArchivedHistory({ meter, settings }) {
+  const [readings, setReadings] = useState(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    readingsApi.listForMeter(meter.id)
+      .then(rows => { if (!cancelled) setReadings(rows); })
+      .catch(() => { if (!cancelled) setFailed(true); });
+    return () => { cancelled = true; };
+  }, [meter.id]);
+  if (failed) return <UnavailableMeter />;
+  if (!readings) return <p role="status">Загружаем историю…</p>;
+  return <History meters={[meter]} readings={readings} settings={settings} />;
+}
+
+function History({ meters = [], readings = [], settings, onDataChanged }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeMeterId = Number(searchParams.get('meterId')) || meters[0]?.id;
-  const meter = meters.find((m) => m.id === activeMeterId) || meters[0];
+  const [exporting, setExporting] = useState(false);
+  const target = searchParams.get('meterId');
+  const meter = target === null ? meters[0] : meters.find(m => String(m.id) === target);
 
   const meterReadings = useMemo(() => {
     if (!meter) return [];
     return readings
       .filter((r) => r.meter_id === meter.id)
-      .sort((a, b) => new Date(b.reading_date) - new Date(a.reading_date));
+      .sort(newestFirst);
   }, [readings, meter]);
 
   const chartData = useMemo(() => {
     const asc = [...meterReadings].reverse();
     return asc
-      .filter((r) => r.consumption_delta != null)
+      .slice(1)
       .map((r) => {
         const isSpike = r.anomalies?.some((a) => a.anomaly_type === 'consumption_spike');
         const isPeriod = r.anomalies?.some(
@@ -51,7 +75,7 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
   }, [meterReadings]);
 
   const thresholdValue = useMemo(() => {
-    if (chartData.length < 2) return null;
+    if (chartData.length < 2 || chartData.at(-1).delta == null) return null;
     const prev = chartData[chartData.length - 2].delta;
     if (prev <= 0) return null;
     return Number((prev * (1 + (settings?.max_growth_percent ?? 50) / 100)).toFixed(2));
@@ -59,20 +83,28 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
 
   async function handleExport(format) {
     if (!meter) return;
-    await readingsApi.exportMeter(meter.id, format);
-    toast.success(`Файл ${format === 'xlsx' ? 'Excel' : 'CSV'} сохранён`);
+    setExporting(true);
+    try {
+      await readingsApi.exportMeter(meter.id, format);
+      toast.success('Файл подготовлен');
+    } catch (error) {
+      toast.error(error.message || 'Не удалось скачать историю');
+    } finally {
+      setExporting(false);
+    }
   }
 
   async function handleSendBilling(readingId) {
     try {
-      await readingsApi.sendToBilling(readingId);
+      const response = await readingsApi.sendToBilling(readingId);
       await onDataChanged?.();
-      toast.success('Показание передано в биллинг');
+      toast.success(isDemo || response?.mode === 'mock' ? 'Тестовая отправка выполнена' : 'Показание передано в биллинг');
     } catch (err) {
       toast.error(err.message || 'Ошибка отправки');
     }
   }
 
+  if (!meter && target !== null) return <UnavailableMeter />;
   if (!meter) {
     return (
       <div className="py-12 text-center text-[14px] text-muted">
@@ -91,10 +123,10 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
     <div className="history-page">
       <div className="page-title">
         <h1>История</h1>
-        <Link className="btn primary" to={'/scan?meterId=' + meter.id + '&camera=1'}>
+        {meter.archived_at ? <Link className="link" to="/meters?archive=1">К архиву</Link> : <Link className="btn primary" to={'/scan?meterId=' + meter.id + '&camera=1'}>
           <Camera size={18} />
           Снять<span className="hidden sm:inline">показания</span>
-        </Link>
+        </Link>}
       </div>
       {/* Control bar */}
       <div className="history-filter">
@@ -111,7 +143,7 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
             >
               {meters.map((m) => (
                 <option key={m.id} value={m.id}>
-                  № {m.serial_number} · {m.location}
+                  {m.archived_at ? 'Архив · ' : ''}№ {m.serial_number} · {m.location}
                 </option>
               ))}
             </select>
@@ -122,11 +154,11 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="secondary" onClick={() => handleExport('csv')}>
+          <Button variant="secondary" disabled={exporting} onClick={() => handleExport('csv')}>
             <Download className="h-4 w-4" strokeWidth={1.75} />
             CSV
           </Button>
-          <Button variant="secondary" onClick={() => handleExport('xlsx')}>
+          <Button variant="secondary" disabled={exporting} onClick={() => handleExport('xlsx')}>
             <Download className="h-4 w-4" strokeWidth={1.75} />
             Excel
           </Button>
@@ -135,7 +167,7 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
 
       {/* Active readout & consumption chart */}
       <section className="panel sheet mb-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2>Расход, {unit}</h2>
             <p className="mt-0.5 text-[13px] text-muted">
@@ -154,9 +186,9 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
           )}
         </div>
 
-        {chartData.length === 0 ? (
+        {!chartData.some(row => row.delta != null) ? (
           <div className="py-10 text-center text-[14px] text-muted">
-            Для графика расхода нужно минимум два показания.
+            {meterReadings.length < 2 ? 'Для графика расхода нужно минимум два показания.' : 'После сброса расход появится со следующим замером.'}
           </div>
         ) : (
           <div className="h-[210px] w-full">
@@ -219,7 +251,7 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
       </section>
 
       {/* Readings history ledger */}
-      <section className="panel records">
+      <section className="records">
         <h2 className="section-title">История показаний ({meterReadings.length})</h2>
 
         <div className="data-wrap">
@@ -234,7 +266,7 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
                 <th className="py-2.5 pl-4 text-right font-medium">Биллинг</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border border-b border-border">
+            <tbody>
               {meterReadings.map((r) => (
                 <tr key={r.id} className="hover:bg-subtle/70">
                   <td data-label="Дата" className="py-3 pr-4 tabular-nums text-[13px] whitespace-nowrap">
@@ -276,8 +308,8 @@ export default function MeterHistoryPage({ meters = [], readings = [], settings,
                     )}
                   </td>
                   <td data-label="Биллинг" className="py-3 pl-4 text-right whitespace-nowrap">
-                    {r.billing_status === 'sent' ? (
-                      <Badge tone="ok">Передано</Badge>
+                    {meter.archived_at && r.billing_status !== 'sent' ? 'Не передано' : r.billing_status === 'sent' ? (
+                      <Badge tone="ok">{isDemo ? 'Тестовая отправка' : 'Передано'}</Badge>
                     ) : (
                       <Button variant="secondary" size="sm" onClick={() => handleSendBilling(r.id)}>
                         Отправить

@@ -2,7 +2,7 @@ import { ThemeButton } from '../components/ThemeButton';
 import { useState } from 'react';
 import { Brand } from '../components/Layout';
 import { toast } from 'sonner';
-import { authApi } from '../api/client';
+import { authApi, isDemo } from '../api/client';
 import { Button } from '../components/ui/Button';
 
 export default function LoginPage({ onAuthenticated }) {
@@ -10,10 +10,10 @@ export default function LoginPage({ onAuthenticated }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
-    username: 'inspector',
+    username: isDemo ? 'inspector' : '',
     email: '',
     full_name: '',
-    password: 'demo',
+    password: isDemo ? 'demo' : '',
   });
 
   async function handleSubmit(e) {
@@ -40,15 +40,17 @@ export default function LoginPage({ onAuthenticated }) {
   }
 
   function handleQuickDemo(role) {
-    const user = authApi.switchDemoRole(role);
-    toast.success(`Вход как ${role === 'admin' ? 'администратор' : 'обходчик'}`);
-    onAuthenticated?.(user);
+    try {
+      onAuthenticated?.(authApi.switchDemoRole(role));
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   return (
     <main className="login">
-        <ThemeButton/>
-      <div className="panel login-layout">
+      <ThemeButton />
+      <div className="login-layout">
         <div className="login-cover">
           <Brand />
           <h1>Учёт воды и электроэнергии</h1>
@@ -80,7 +82,7 @@ export default function LoginPage({ onAuthenticated }) {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="rounded-[6px] border border-[#FECACA] bg-negativebg px-3 py-2 text-[13px] text-negative">
+              <div className="notice">
                 {error}
               </div>
             )}
@@ -96,6 +98,8 @@ export default function LoginPage({ onAuthenticated }) {
                 onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
                 className="ui-input"
                 placeholder="inspector"
+                minLength={tab === 'register' ? 3 : 1}
+                maxLength={tab === 'register' ? 64 : 160}
                 autoComplete="username"
               />
             </div>
@@ -140,6 +144,8 @@ export default function LoginPage({ onAuthenticated }) {
               </label>
               <input
                 id="auth-password"
+                minLength={tab === 'register' ? 6 : 1}
+                maxLength={128}
                 type="password"
                 required
                 value={form.password}
@@ -155,8 +161,8 @@ export default function LoginPage({ onAuthenticated }) {
             </Button>
           </form>
 
-          <div className="border-t border-border pt-4 space-y-2.5">
-            <div className="text-[12px] text-muted text-center">Демо на тестовых данных</div>
+          {isDemo && <div className="border-t border-border pt-4 space-y-2.5">
+            <div className="text-[12px] text-muted text-center">Демо хранит данные в этом браузере. Используйте только тестовые данные.</div>
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" variant="secondary" onClick={() => handleQuickDemo('user')}>
                 Обходчик
@@ -165,7 +171,7 @@ export default function LoginPage({ onAuthenticated }) {
                 Администратор
               </Button>
             </div>
-          </div>
+          </div>}
         </div>
       </div>
     </main>

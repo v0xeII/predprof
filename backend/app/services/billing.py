@@ -23,10 +23,10 @@ def send_reading_to_billing(
         "meter_type": meter.meter_type,
         "location": meter.location,
         "reading_date": reading.reading_date.isoformat(),
-        "value": reading.final_value,
-        "consumption_delta": reading.consumption_delta,
+        "value": float(reading.final_value),
+        "consumption_delta": float(reading.consumption_delta) if reading.consumption_delta is not None else None,
         "is_manual_override": reading.is_manual_override,
-        "recognized_value": reading.recognized_value,
+        "recognized_value": float(reading.recognized_value) if reading.recognized_value is not None else None,
         "sent_at": datetime.now(timezone.utc).isoformat(),
     }
     payload_str = json.dumps(payload, ensure_ascii=False)

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
-import { authApi, metersApi, readingsApi, notificationsApi, adminApi } from './api/client';
+import { isDemo, authApi, metersApi, readingsApi, notificationsApi, adminApi } from './api/client';
 import { Layout } from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
@@ -12,98 +12,121 @@ import AdminPage from './pages/AdminPage';
 const MeterHistoryPage = lazy(() => import('./pages/MeterHistoryPage'));
 
 function AppShell() {
-  const scanDraft = useRef(null);
   const [user, setUser] = useState(null);
   const [booting, setBooting] = useState(true);
-  const [meters, setMeters] = useState([]);
-  const [readings, setReadings] = useState([]);
-  const [notifications, setNotifications] = useState([]);
-  const [settings, setSettings] = useState(null);
+  const [error, setError] = useState('');
 
-  const loadWorkspaceData = useCallback(async () => {
-    const [m, r, n, s] = await Promise.all([
-      metersApi.list(),
-      readingsApi.listAll(),
-      notificationsApi.list(),
-      adminApi.getSettings(),
-    ]);
-    setMeters(m);
-    setReadings(r);
-    setNotifications(n);
-    setSettings(s);
+  useEffect(() => {
+    function expire(event) {
+      setUser(null);
+      toast.error(event.detail);
+    }
+    window.addEventListener('session-expired', expire);
+    return () => window.removeEventListener('session-expired', expire);
   }, []);
 
   useEffect(() => {
+    if (!booting) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const me = await authApi.me();
-        if (!cancelled) {
-          setUser(me);
-          await loadWorkspaceData();
-        }
-      } catch {
-        if (!cancelled) setUser(null);
-      } finally {
-        if (!cancelled) setBooting(false);
+    authApi.me().then(me => {
+      if (!cancelled) setUser(me);
+    }).catch(err => {
+      if (!cancelled && err.status !== 401 && err.code !== 'blocked') {
+        setError('Не удалось проверить сессию. Проверьте соединение.');
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [loadWorkspaceData]);
+    }).finally(() => {
+      if (!cancelled) setBooting(false);
+    });
+    return () => { cancelled = true; };
+  }, [booting]);
 
-  async function handleAuthenticated(nextUser) {
-    setUser(nextUser);
-    await loadWorkspaceData();
-  }
+  if (booting) return <p className="p-6" role="status">Загрузка…</p>;
+  if (error) return <LoadError message={error} retry={() => { setError(''); setBooting(true); }} />;
+  if (!user) return <LoginPage onAuthenticated={setUser} />;
+  return <Workspace key={user.id} user={user} setUser={setUser} />;
+}
 
-  async function handleSwitchRole(role) {
-    scanDraft.current = null;
-    const nextUser = authApi.switchDemoRole(role);
-    setUser(nextUser);
-    await loadWorkspaceData();
-    toast.success(role === 'admin' ? 'Вы вошли как администратор' : 'Вы вошли как обходчик');
+function LoadError({ message, retry }) {
+  return (
+    <section className="empty space-y-4">
+      <p role="alert">{message}</p>
+      <button className="btn primary" onClick={retry}>Повторить</button>
+    </section>
+  );
+}
+
+function Workspace({ user, setUser }) {
+  const scanDraft = useRef(null);
+  const generation = useRef(0);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [notifications, setNotifications] = useState([]);
+
+  const loadWorkspaceData = useCallback(async () => {
+    const current = ++generation.current;
+    try {
+      const [meters, archive, readings, settings] = await Promise.all([
+        metersApi.list(), metersApi.list({ archived: true }), readingsApi.listAll(), adminApi.getSettings(),
+      ]);
+      if (current !== generation.current) return;
+      setData({ meters, archive, readings, settings });
+      setError('');
+      notificationsApi.list()
+        .then(list => { if (current === generation.current) setNotifications(list); })
+        .catch(() => { if (current === generation.current) setNotifications([]); });
+    } catch (err) {
+      if (current === generation.current) setError('Не удалось обновить данные. Повторите загрузку.');
+      throw err;
+    }
+  }, []);
+
+  const retry = useCallback(() => loadWorkspaceData().catch(() => {}), [loadWorkspaceData]);
+  useEffect(() => {
+    retry();
+    return () => { generation.current++; };
+  }, [retry]);
+
+  function handleSwitchRole(role) {
+    try {
+      setUser(authApi.switchDemoRole(role));
+    } catch (err) {
+      toast.error(err.message);
+    }
   }
 
   async function handleLogout() {
-    scanDraft.current = null;
-    await authApi.logout();
-    setUser(null);
-    toast.success('Выход выполнен');
+    try {
+      await authApi.logout();
+      setUser(null);
+    } catch {
+      toast.error('Не удалось выйти. Повторите попытку.');
+    }
   }
 
-  async function handleMarkRead(id) {
-    await notificationsApi.markRead(id);
-    setNotifications(await notificationsApi.list());
+  async function markNotifications(id) {
+    try {
+      if (id == null) await notificationsApi.markAllRead();
+      else await notificationsApi.markRead(id);
+      setNotifications(await notificationsApi.list());
+    } catch {
+      toast.error('Не удалось обновить уведомления.');
+    }
   }
 
-  async function handleMarkAllRead() {
-    await notificationsApi.markAllRead();
-    setNotifications(await notificationsApi.list());
-  }
-
-  if (booting) {
-    return (
-      <div className="min-h-screen grid place-items-center bg-surface text-muted text-sm">Загрузка…</div>
-    );
-  }
-
-  if (!user) {
-    return <LoginPage onAuthenticated={handleAuthenticated} />;
-  }
-
+  if (!data && !error) return <p role="status" className="p-6">Загрузка…</p>;
+  const { meters, archive, readings, settings } = data || {};
   return (
     <Layout
       key={user.id}
       user={user}
       notifications={notifications}
-      onMarkRead={handleMarkRead}
-      onMarkAllRead={handleMarkAllRead}
-      onSwitchRole={handleSwitchRole}
+      onMarkRead={markNotifications}
+      onMarkAllRead={() => markNotifications()}
+      onSwitchRole={isDemo ? handleSwitchRole : undefined}
       onLogout={handleLogout}
     >
-      <Routes>
+      {error && <LoadError message={error} retry={retry} />}
+      {data && <Routes>
         <Route
           path="/"
           element={
@@ -127,13 +150,14 @@ function AppShell() {
             />
           }
         />
-        <Route path="/meters" element={<MetersPage meters={meters} onDataChanged={loadWorkspaceData} />} />
+        <Route path="/meters" element={<MetersPage meters={meters} archive={archive} onDataChanged={retry} />} />
         <Route
           path="/history"
           element={
             <Suspense fallback={<p role="status">Загружаем историю…</p>}>
               <MeterHistoryPage
                 meters={meters}
+                archive={archive}
                 readings={readings}
                 settings={settings}
                 onDataChanged={loadWorkspaceData}
@@ -145,14 +169,14 @@ function AppShell() {
           path="/admin"
           element={
             user.role === 'admin' ? (
-              <AdminPage onDataChanged={loadWorkspaceData} />
+              <AdminPage user={user} setUser={setUser} onDataChanged={retry} />
             ) : (
               <Navigate to="/" replace />
             )
           }
         />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      </Routes>}
     </Layout>
   );
 }
@@ -164,7 +188,8 @@ export default function App() {
       <Toaster
         position="top-center"
         duration={2600}
-        mobileOffset={{ top: 'calc(12px + env(safe-area-inset-top))' }}
+        offset={{ top: '88px' }}
+        mobileOffset={{ top: 'calc(68px + env(safe-area-inset-top))' }}
         toastOptions={{
           style: {
             background: '#202937',

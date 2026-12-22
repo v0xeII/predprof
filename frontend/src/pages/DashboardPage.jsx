@@ -12,7 +12,7 @@ import {
   PencilLine,
 } from 'lucide-react';
 import { ResourceIcon } from '../components/ui/Badge';
-import { formatRuNumber, unitForType } from '../lib/utils';
+import { newestFirst, readingDay, hasDraft, formatRuNumber, unitForType } from '../lib/utils';
 
 const states = [
   ['normal', 'В норме', 'var(--color-chart)'],
@@ -90,7 +90,7 @@ function Progress({ rows, filter, setFilter }) {
 }
 
 function statusText(reading) {
-  const issue = reading?.anomalies?.[0];
+  const issue = reading?.anomalies?.find(a => a.severity === 'critical') || reading?.anomalies?.[0];
   if (!reading) return 'Нет показаний';
   if (!issue) return 'В норме';
   if (issue.anomaly_type === 'consumption_spike')
@@ -104,7 +104,7 @@ function MeterRow({ meter, reading, status }) {
   const delta = reading?.consumption_delta;
   const date =
     reading &&
-    new Date(reading.reading_date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
+    new Date(reading.reading_date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' });
   return (
     <Link className="meter-row" to={`/${reading ? 'history' : 'scan'}?meterId=${meter.id}`}>
       <ResourceIcon type={meter.meter_type} />
@@ -135,6 +135,7 @@ function MeterRow({ meter, reading, status }) {
       <span className={'status ' + status} title={reading?.anomalies?.map((a) => a.message).join(' · ')}>
         {status === 'check' ? <TriangleAlert size={15} /> : <i />}
         {statusText(reading)}
+        {reading?.anomalies?.length > 1 && ' +' + (reading.anomalies.length - 1)}
       </span>
       <ChevronRight className="next" size={18} />
     </Link>
@@ -144,8 +145,8 @@ function MeterRow({ meter, reading, status }) {
 export default function DashboardPage({ meters, readings, draft }) {
   const navigate = useNavigate();
   const [month, setMonth] = useState(() => {
-    const latest = readings.find((r) => meters.some((m) => m.id === r.meter_id));
-    return latest ? new Date(latest.reading_date) : new Date();
+    const latest = readings.filter(r => meters.some(m => m.id === r.meter_id)).sort(newestFirst)[0];
+    return new Date(readingDay(latest?.reading_date).slice(0, 7) + '-01T12:00:00');
   });
   const [filter, setFilter] = useState('');
   function shift(n) {
@@ -154,10 +155,10 @@ export default function DashboardPage({ meters, readings, draft }) {
   }
   const latest = new Map();
   for (const r of readings) {
-    const date = new Date(r.reading_date);
+    const date = new Date(readingDay(r.reading_date) + 'T12:00:00');
     if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) continue;
     const prev = latest.get(r.meter_id);
-    if (!prev || date >= new Date(prev.reading_date)) latest.set(r.meter_id, r);
+    if (!prev || newestFirst(r, prev) < 0) latest.set(r.meter_id, r);
   }
   const rows = meters
     .map((meter) => {
@@ -207,6 +208,8 @@ export default function DashboardPage({ meters, readings, draft }) {
                   onChange={(e) => {
                     const files = Array.from(e.target.files);
                     if (files.length) {
+                      e.target.value = '';
+                      if (hasDraft(draft.current) && !window.confirm('Заменить несохранённые снимки и правки?')) return;
                       draft.current = { files };
                       navigate('/scan');
                     }
@@ -234,7 +237,7 @@ export default function DashboardPage({ meters, readings, draft }) {
         {shown.map((row) => (
           <MeterRow key={row.meter.id} {...row} />
         ))}
-        {!shown.length && <div className="empty">Добавьте первый прибор, чтобы начать обход.</div>}
+        {!shown.length && <div className="empty">{meters.length ? 'По этому фильтру нет приборов.' : 'Добавьте первый прибор, чтобы начать обход.'}</div>}
       </section>
     </>
   );

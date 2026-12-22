@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
@@ -11,6 +12,9 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    TypeDecorator,
+    UniqueConstraint,
+    Index,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +23,23 @@ from app.database import Base
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class ReadingValue(TypeDecorator):
+    """Храним десятитысячные доли без двоичного округления."""
+    impl = Integer
+    cache_ok = True
+
+    def process_bind_param(self, value, dialect):
+        if value is None:
+            return None
+        scaled = Decimal(str(value)) * 10000
+        if scaled != int(scaled):
+            raise ValueError("Слишком много дробных знаков")
+        return int(scaled)
+
+    def process_result_value(self, value, dialect):
+        return Decimal(value) / 10000 if value is not None else None
 
 
 class User(Base):
@@ -42,11 +63,15 @@ class User(Base):
 
 class Meter(Base):
     __tablename__ = "meters"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     meter_type: Mapped[str] = mapped_column(String(20), nullable=False)  # "water" | "electricity"
     serial_number: Mapped[str] = mapped_column(String(80), unique=True, nullable=False, index=True)
+    serial_key: Mapped[str] = mapped_column(String(240), unique=True)
+    scale_version: Mapped[int] = mapped_column(Integer, default=1)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     location: Mapped[str] = mapped_column(String(255), nullable=False)
     scale_digits: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     decimal_digits: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
@@ -65,16 +90,42 @@ class Meter(Base):
     )
 
 
+class Recognition(Base):
+    __tablename__ = "recognitions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    meter_id: Mapped[int] = mapped_column(ForeignKey("meters.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    scale_version: Mapped[int] = mapped_column(Integer)
+    display_mode: Mapped[str] = mapped_column(String(20))
+    scale_digits: Mapped[int] = mapped_column(Integer)
+    decimal_digits: Mapped[int] = mapped_column(Integer)
+    raw_digits: Mapped[str | None] = mapped_column(String(32))
+    recognized_value: Mapped[Decimal | None] = mapped_column(ReadingValue)
+    confidence: Mapped[float | None] = mapped_column(Float)
+    error: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class Reading(Base):
     __tablename__ = "readings"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_id"),
+        Index("ix_reading_history", "meter_id", "reading_date", "id"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     meter_id: Mapped[int] = mapped_column(ForeignKey("meters.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     reading_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
-    recognized_value: Mapped[float | None] = mapped_column(Float, nullable=True)
-    final_value: Mapped[float] = mapped_column(Float, nullable=False)
-    consumption_delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    recognition_id: Mapped[str | None] = mapped_column(ForeignKey("recognitions.id"), unique=True)
+    request_hash: Mapped[str | None] = mapped_column(String(64))
+    allow_decrease: Mapped[bool] = mapped_column(Boolean, default=False)
+    recognized_value: Mapped[Decimal | None] = mapped_column(ReadingValue)
+    final_value: Mapped[Decimal] = mapped_column(ReadingValue)
+    consumption_delta: Mapped[Decimal | None] = mapped_column(ReadingValue)
     is_manual_override: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     manual_comment: Mapped[str | None] = mapped_column(String(500), nullable=True)
     recognition_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -92,9 +143,14 @@ class Reading(Base):
         "BillingLog", back_populates="reading", cascade="all, delete-orphan"
     )
 
+    @property
+    def image_url(self):
+        return f"/api/readings/{self.id}/image" if self.recognition_id else None
+
 
 class Anomaly(Base):
     __tablename__ = "anomalies"
+    __table_args__ = (UniqueConstraint("reading_id", "anomaly_type"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
     reading_id: Mapped[int] = mapped_column(ForeignKey("readings.id", ondelete="CASCADE"), nullable=False, index=True)

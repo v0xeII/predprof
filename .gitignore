@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 .secret_key
+.admin_password
 *.pem
 *.key
 

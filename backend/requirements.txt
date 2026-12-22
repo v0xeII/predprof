@@ -6,7 +6,7 @@ python-multipart>=0.0.18
 opencv-python-headless>=4.10.0
 numpy>=2.0.0
 Pillow>=11.0.0
-rapidocr>=3.0.0
+rapidocr==3.10.1
 onnxruntime>=1.20.0
 openpyxl>=3.1.5
 httpx>=0.28.0

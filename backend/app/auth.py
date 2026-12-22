@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app import config, models
 from app.database import get_db
+from app.errors import ApiError
 
 _SCRYPT_N = 16384
 _SCRYPT_R = 8
@@ -74,7 +75,7 @@ def parse_session_token(token: str) -> int | None:
             return None
         padded = payload_b64 + "=" * (-len(payload_b64) % 4)
         payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
-        if int(payload.get("exp", 0)) < int(time.time()):
+        if int(payload.get("exp", 0)) <= int(time.time()):
             return None
         return int(payload["uid"])
     except Exception:
@@ -115,7 +116,7 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> models.
     if not user:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Пользователь не найден")
     if user.is_blocked:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Аккаунт заблокирован администратором")
+        raise ApiError(403, "blocked", "Аккаунт заблокирован администратором")
     return user
 
 

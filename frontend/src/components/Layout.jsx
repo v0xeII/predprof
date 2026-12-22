@@ -1,3 +1,4 @@
+import { isDemo } from '../api/client';
 import { ThemeButton } from './ThemeButton';
 import { useState, useEffect, useRef } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
@@ -25,7 +26,7 @@ const nav = [
 
 export function Brand() {
   return (
-    <span className="brand">
+    <span className="brand" data-demo={isDemo}>
       <img src="/mark.svg" width="36" height="36" alt="" />
       Отсчёт
     </span>
@@ -118,7 +119,7 @@ export function Layout({
               </span>
               <span className="identity">
                 {name}
-                <small>{admin ? 'Администратор' : 'Обходчик'} · Демо</small>
+                <small>{admin ? 'Администратор' : 'Обходчик'}{isDemo && ' · Демо'}</small>
               </span>
               <ChevronDown size={16} />
             </button>
@@ -126,9 +127,9 @@ export function Layout({
               <section className="popover">
                 <div className="pop-title">
                   {name}
-                  <small>{admin ? 'Администратор' : 'Обходчик'} · Демо</small>
+                  <small>{admin ? 'Администратор' : 'Обходчик'}{isDemo && ' · Демо'}</small>
                 </div>
-                <button
+                {onSwitchRole && <button
                   onClick={() => {
                     setMenu(null);
                     onSwitchRole(admin ? 'user' : 'admin');
@@ -136,7 +137,7 @@ export function Layout({
                 >
                   <UserRoundCog size={18} />
                   {admin ? 'Войти как обходчик' : 'Войти как администратор'}
-                </button>
+                </button>}
                 <button onClick={onLogout}>
                   <LogOut size={18} />
                   Выйти

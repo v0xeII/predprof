@@ -1,0 +1,170 @@
+"""Чтение барабанной шкалы. Входом служит один кадр без EXIF."""
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from functools import lru_cache
+
+import cv2
+import numpy as np
+
+
+MIN_CONFIDENCE = 0.90
+UNCLEAR = "Не удалось уверенно прочитать шкалу. Снимите цифры крупнее или введите их вручную."
+AMBIGUOUS = "Видно несколько вариантов показания. Проверьте цифры и введите их вручную."
+
+
+@dataclass(frozen=True)
+class Scale:
+    display_mode: str
+    scale_digits: int
+    decimal_digits: int
+    serial_number: str
+    version: int
+
+    @classmethod
+    def from_meter(cls, meter):
+        return cls(meter.display_mode, meter.scale_digits, meter.decimal_digits,
+                   meter.serial_number, meter.scale_version)
+
+
+@dataclass(frozen=True)
+class Result:
+    value: Decimal | None = None
+    raw_digits: str | None = None
+    confidence: float | None = None
+    error: str | None = None
+
+
+def parse_digits(text: str, scale: Scale):
+    """Без запятой необходимы все разряды, в том числе ведущие нули."""
+    digits = re.sub(r"\s+", "", text).replace(",", ".")
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", digits):
+        return None
+    whole, sep, fraction = digits.partition(".")
+    if sep:
+        if len(whole) > scale.scale_digits or len(fraction) != scale.decimal_digits:
+            return None
+        return Decimal(digits)
+    if len(whole) != scale.scale_digits + scale.decimal_digits:
+        return None
+    return Decimal(whole).scaleb(-scale.decimal_digits)
+
+
+@lru_cache(maxsize=1)
+def _engine():
+    from rapidocr import RapidOCR
+
+    return RapidOCR(params={
+        "Global.log_level": "error", "Global.use_cls": False,
+        "EngineConfig.onnxruntime.intra_op_num_threads": 2,
+        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+        "Det.limit_type": "max", "Det.limit_side_len": 960,
+    })
+
+
+def _rectify(image, box):
+    tl, tr, br, bl = np.asarray(box, dtype=np.float32)
+    width = max(np.linalg.norm(tr - tl), np.linalg.norm(br - bl))
+    height = max(np.linalg.norm(bl - tl), np.linalg.norm(br - tr))
+    if height < 12 or not 0.65 <= width / height <= 18:
+        return None
+    w, h = round(96 * width / height), 96
+    target = np.float32([[0, 0], [w-1, 0], [w-1, h-1], [0, h-1]])
+    transform = cv2.getPerspectiveTransform(np.float32([tl, tr, br, bl]), target)
+    return cv2.warpPerspective(image, transform, (w, h), borderMode=cv2.BORDER_REPLICATE)
+
+
+def _line(engine, gray):
+    output = engine(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR), use_det=False, use_cls=False)
+    if not output.txts:
+        return "", 0.0
+    return output.txts[0].strip(), float(output.scores[0])
+
+
+def _check_positions(engine, binary, digits):
+    # Проверяем отдельные цифры только при надёжном разделении ячеек.
+    if not digits.isascii() or not digits.isdigit():
+        return True
+    h, w = binary.shape
+    contours, _ = cv2.findContours(255 - binary, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cells = sorted(cv2.boundingRect(c) for c in contours if cv2.contourArea(c) > 10)
+    # Две половины цифр по вертикали в одной позиции указывают на переход барабана.
+    fragments = [(x, y, cw, ch) for x, y, cw, ch in cells
+                 if h * 0.18 < ch < h * 0.65 and cw > 0.25 * w / len(digits)]
+    for x, y, cw, ch in fragments:
+        if y > h * 0.22:
+            continue
+        if any(y2 >= y + ch and y2 + ch2 >= h * 0.78 and
+               abs((x2 + cw2 / 2) - (x + cw / 2)) < min(cw, cw2) / 2
+               for x2, y2, cw2, ch2 in fragments):
+            return False
+    cells = [(x, y, cw, ch) for x, y, cw, ch in cells if ch >= h * 0.5 and cw < w * 0.7]
+    if len(cells) != len(digits):
+        return True
+    for expected, (x, y, cw, ch) in zip(digits, cells):
+        if y == 0 or y + ch == h:
+            return False
+        glyph = cv2.copyMakeBorder(binary[y:y+ch, x:x+cw], 10, 10, 10, 10,
+                                   cv2.BORDER_CONSTANT, value=255)
+        text, score = _line(engine, glyph)
+        if len(text) == 1 and text.isdigit() and score >= MIN_CONFIDENCE and text != expected:
+            return False
+    return True
+
+
+def _verify(engine, region, text, score, scale):
+    gray = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
+    if gray.std() < 12 or cv2.Laplacian(gray, cv2.CV_32F).var() < 8:
+        return Result(error="Шкала размыта или засвечена. Переснимите её без блика.")
+    # Для светлых цифр на тёмном фоне инвертируем полярность.
+    enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(6, 3)).apply(gray)
+    _, binary = cv2.threshold(cv2.GaussianBlur(gray, (3, 3), 0), 0, 255,
+                              cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+    if binary.mean() < 127:
+        binary, enhanced = 255 - binary, 255 - enhanced
+    expected = parse_digits(text, scale)
+    matches = [score]
+    for variant in (enhanced, binary):
+        other, confidence = _line(engine, variant)
+        value = parse_digits(other, scale)
+        if value is not None and value != expected:
+            return Result(error=AMBIGUOUS)
+        if value == expected:
+            matches.append(confidence)
+    confidence = min(matches)
+    if len(matches) < 2 or confidence < MIN_CONFIDENCE:
+        return Result(raw_digits=text, confidence=confidence, error=UNCLEAR)
+    if not _check_positions(engine, binary, text):
+        return Result(error=AMBIGUOUS)
+    return Result(expected, text, confidence)
+
+
+def recognize(image, scale: Scale) -> Result:
+    if scale.display_mode == "multi_dial":
+        return Result(error="Для стрелочного счётчика введите показание по фотографии вручную.")
+    engine = _engine()
+    output = engine(image, use_det=True, use_cls=False)
+    candidates = []
+    serial = "".join(scale.serial_number.split())
+    for i, raw in enumerate(output.txts or ()):
+        text = "".join(raw.split())
+        if text == serial or parse_digits(text, scale) is None:
+            continue
+        box = output.boxes[i] if getattr(output, "boxes", None) is not None else None
+        candidates.append((text, float(output.scores[i]), box))
+    if len(candidates) > 1:
+        return Result(error=AMBIGUOUS)
+    if candidates:
+        text, score, box = candidates[0]
+        region = _rectify(image, box) if box is not None else image
+    elif not output.txts and 2 <= image.shape[1] / image.shape[0] <= 16:
+        # Уже обрезанное табло без рамки иногда не даёт области детекции.
+        text, score = _line(engine, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+        if text == serial or parse_digits(text, scale) is None:
+            return Result(error=UNCLEAR)
+        region = image
+    else:
+        return Result(error=UNCLEAR)
+    if region is None:
+        return Result(error=UNCLEAR)
+    return _verify(engine, region, text, score, scale)

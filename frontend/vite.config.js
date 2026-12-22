@@ -22,6 +22,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Component fixtures are local. HTTP contracts are tested directly in api/client.test.js.
+    env: { VITE_DEMO: 'true' },
     environment: 'jsdom',
     globals: true,
     setupFiles: [],

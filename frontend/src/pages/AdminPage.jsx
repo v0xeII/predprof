@@ -6,7 +6,7 @@ import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { formatRuDate } from '../lib/utils';
 
-export default function AdminPage({ onDataChanged }) {
+export default function AdminPage({ user, setUser, onDataChanged }) {
   const [users, setUsers] = useState([]);
   const [settings, setSettings] = useState({
     max_growth_percent: 50,
@@ -17,17 +17,18 @@ export default function AdminPage({ onDataChanged }) {
   const [billingLogs, setBillingLogs] = useState([]);
   const [savingSettings, setSavingSettings] = useState(false);
 
+  const [loadError, setLoadError] = useState('');
+  const [changing, setChanging] = useState(false);
+
   async function loadAll() {
-    const [u, s, r, b] = await Promise.all([
-      adminApi.listUsers(),
-      adminApi.getSettings(),
-      adminApi.getSummaryReport(),
-      adminApi.getBillingLogs(),
+    const results = await Promise.allSettled([
+      adminApi.listUsers(), adminApi.getSettings(), adminApi.getSummaryReport(), adminApi.getBillingLogs(),
     ]);
-    setUsers(u);
-    setSettings(s);
-    setReport(r);
-    setBillingLogs(b);
+    const setters = [setUsers, setSettings, setReport, setBillingLogs];
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') setters[index](result.value);
+    });
+    setLoadError(results.slice(0, 3).some(r => r.status === 'rejected') ? 'Не все данные загрузились.' : '');
   }
 
   useEffect(() => {
@@ -36,6 +37,10 @@ export default function AdminPage({ onDataChanged }) {
 
   async function handleSaveSettings(e) {
     e.preventDefault();
+    if (settings.max_growth_percent <= 0 || settings.min_interval_days >= settings.max_interval_days) {
+      toast.error('Рост должен быть больше нуля, а минимальный интервал меньше максимального.');
+      return;
+    }
     setSavingSettings(true);
     try {
       await adminApi.updateSettings(settings);
@@ -49,28 +54,44 @@ export default function AdminPage({ onDataChanged }) {
     }
   }
 
-  async function toggleUserRole(u) {
-    const nextRole = u.role === 'admin' ? 'user' : 'admin';
-    await adminApi.updateUser(u.id, { role: nextRole });
-    await loadAll();
-    toast.success(`Роль обновлена: ${nextRole === 'admin' ? 'Администратор' : 'Обходчик'}`);
+  async function changeUser(u, changes) {
+    if (changing) return;
+    const action = changes.role ? 'Сменить роль' : changes.is_blocked ? 'Заблокировать' : 'Разблокировать';
+    if (!window.confirm(action + ' для пользователя ' + u.full_name + '?')) return;
+    setChanging(true);
+    try {
+      const updated = await adminApi.updateUser(u.id, changes);
+      if (user?.id === u.id) setUser(updated.is_blocked ? null : updated);
+      await loadAll();
+      await onDataChanged?.();
+      toast.success('Пользователь обновлён');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setChanging(false);
+    }
   }
 
-  async function toggleUserBlock(u) {
-    await adminApi.updateUser(u.id, { is_blocked: !u.is_blocked });
-    await loadAll();
-    toast.success(u.is_blocked ? 'Пользователь разблокирован' : 'Пользователь заблокирован');
+  async function exportSummary(format) {
+    try {
+      await adminApi.exportSummary(format);
+      toast.success('Отчёт подготовлен');
+    } catch (err) {
+      toast.error(err.message);
+    }
   }
 
+  const lastAdmin = users.filter(u => u.role === 'admin' && !u.is_blocked);
   return (
     <div className="admin">
+      {loadError && <p role="alert">{loadError} <button className="link" onClick={loadAll}>Повторить</button></p>}
       <div className="page-title">
         <h1>Управление</h1>
       </div>
       <div className="admin-grid">
         {/* Anomaly threshold settings */}
         <section className="panel sheet space-y-4">
-          <div className="border-b border-border pb-3">
+          <div>
             <h2>Пороги аномалий</h2>
             <p className="mt-1 text-[13px] text-muted">
               После сохранения приложение проверит все показания заново.
@@ -86,8 +107,10 @@ export default function AdminPage({ onDataChanged }) {
                 <input
                   id="cfg-growth"
                   type="number"
-                  min={5}
-                  max={500}
+                  min={0}
+                  step="any"
+                  max={1000}
+                  required
                   value={settings.max_growth_percent}
                   onChange={(e) =>
                     setSettings((s) => ({ ...s, max_growth_percent: Number(e.target.value) }))
@@ -101,6 +124,7 @@ export default function AdminPage({ onDataChanged }) {
                 </label>
                 <input
                   id="cfg-min-days"
+                  required
                   type="number"
                   min={1}
                   max={364}
@@ -117,6 +141,7 @@ export default function AdminPage({ onDataChanged }) {
                 </label>
                 <input
                   id="cfg-max-days"
+                  required
                   type="number"
                   min={2}
                   max={365}
@@ -161,10 +186,7 @@ export default function AdminPage({ onDataChanged }) {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={async () => {
-                  await adminApi.exportSummary('csv');
-                  toast.success('Отчёт CSV скачан');
-                }}
+                onClick={() => exportSummary('csv')}
               >
                 <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
                 CSV
@@ -172,10 +194,7 @@ export default function AdminPage({ onDataChanged }) {
               <Button
                 variant="secondary"
                 size="sm"
-                onClick={async () => {
-                  await adminApi.exportSummary('xlsx');
-                  toast.success('Отчёт Excel скачан');
-                }}
+                onClick={() => exportSummary('xlsx')}
               >
                 <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Excel
@@ -185,7 +204,7 @@ export default function AdminPage({ onDataChanged }) {
         </section>
       </div>
       {/* Users table */}
-      <section className="panel records mt-5">
+      <section className="records mt-5">
         <h2 className="section-title">Пользователи ({users.length})</h2>
         <div className="data-wrap">
           <table className="data user-data">
@@ -199,7 +218,7 @@ export default function AdminPage({ onDataChanged }) {
                 <th className="py-2.5 pl-4 text-right font-medium">Действия</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border border-b border-border">
+            <tbody>
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-subtle/70">
                   <td data-label="Имя" className="py-3 pr-4 font-medium whitespace-nowrap">
@@ -221,13 +240,15 @@ export default function AdminPage({ onDataChanged }) {
                   </td>
                   <td data-label="Действия" className="py-3 pl-4 text-right whitespace-nowrap">
                     <div className="inline-flex gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => toggleUserRole(u)}>
+                      <Button size="sm" variant="ghost" disabled={changing || (lastAdmin.length === 1 && lastAdmin[0].id === u.id)}
+                        onClick={() => changeUser(u, { role: u.role === 'admin' ? 'user' : 'admin' })}>
                         Сменить роль
                       </Button>
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => toggleUserBlock(u)}
+                        disabled={changing || (lastAdmin.length === 1 && lastAdmin[0].id === u.id)}
+                        onClick={() => changeUser(u, { is_blocked: !u.is_blocked })}
                         className={
                           u.is_blocked
                             ? 'text-positive hover:bg-positivebg'
@@ -246,7 +267,7 @@ export default function AdminPage({ onDataChanged }) {
       </section>
 
       {/* Billing integration logs */}
-      <section className="panel records mt-5">
+      <section className="records mt-5">
         <h2 className="section-title">Журнал отправки в биллинг ({billingLogs.length})</h2>
         <div className="data-wrap">
           <table className="data billing-data">
@@ -258,7 +279,7 @@ export default function AdminPage({ onDataChanged }) {
                 <th className="py-2 pl-4 font-medium">Ответ</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border border-b border-border">
+            <tbody>
               {billingLogs.slice(0, 8).map((l) => (
                 <tr key={l.id}>
                   <td

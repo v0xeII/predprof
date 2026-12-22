@@ -68,5 +68,3 @@ def notify_anomaly(
             is_read=False,
         )
         db.add(notif)
-        if config.SMTP_HOST:
-            _send_email_safe(user.email, title, body)

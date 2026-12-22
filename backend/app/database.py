@@ -4,7 +4,8 @@ from __future__ import annotations
 from collections.abc import Generator
 from datetime import datetime, timezone
 
-from sqlalchemy import create_engine, event
+from fastapi import Request
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app import config
@@ -34,36 +35,44 @@ engine = _create_engine(config.DATABASE_URL)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
 
-def get_db() -> Generator[Session, None, None]:
-    db = SessionLocal()
-    try:
+def get_db(request: Request) -> Generator[Session, None, None]:
+    with SessionLocal() as db:
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.url.path not in {
+            "/api/auth/login", "/api/recognitions",
+        }:
+            db.connection().exec_driver_sql("BEGIN IMMEDIATE")
         yield db
-    finally:
-        db.close()
 
 
 def init_db(target_engine=None) -> None:
     """Create tables and seed default admin account and anomaly settings."""
     from app import models  # noqa: F401
-    from app.auth import hash_password
+    from app.auth import hash_password, verify_password
+    from app.migrations import migrate
 
     eng = target_engine or engine
-    Base.metadata.create_all(bind=eng)
-
-    session_factory = sessionmaker(bind=eng, autoflush=False, autocommit=False, expire_on_commit=False)
-    with session_factory() as db:
-        admin = db.query(models.User).filter(models.User.username == config.ADMIN_USERNAME).first()
-        if not admin:
+    with Session(eng) as db, db.begin():
+        conn = db.connection()
+        conn.exec_driver_sql("BEGIN IMMEDIATE")
+        migrate(conn)
+        if db.scalar(select(models.User.id).limit(1)) is None:
             admin = models.User(
-                username=config.ADMIN_USERNAME,
-                email=config.ADMIN_EMAIL,
+                username=config.ADMIN_USERNAME.strip().casefold(),
+                email=config.ADMIN_EMAIL.strip().casefold(),
                 full_name=config.ADMIN_FULL_NAME,
-                password_hash=hash_password(config.ADMIN_PASSWORD),
+                password_hash=hash_password(config.initial_admin_password()),
                 role="admin",
                 is_blocked=False,
                 created_at=datetime.now(timezone.utc),
             )
             db.add(admin)
+        else:
+            admins = db.scalars(select(models.User).filter_by(role="admin", is_blocked=False)).all()
+            if not admins:
+                raise RuntimeError("В базе нет активного администратора")
+            for admin in admins:
+                if verify_password("admin123", admin.password_hash):
+                    raise RuntimeError("Замените стандартный пароль администратора в старой базе")
 
         settings = db.query(models.AnomalySettings).filter(models.AnomalySettings.id == 1).first()
         if not settings:
@@ -75,5 +84,3 @@ def init_db(target_engine=None) -> None:
                 updated_at=datetime.now(timezone.utc),
             )
             db.add(settings)
-
-        db.commit()

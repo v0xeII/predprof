@@ -20,10 +20,29 @@ export function formatRuDate(isoString) {
   const d = new Date(isoString);
   if (Number.isNaN(d.getTime())) return String(isoString);
   return d.toLocaleDateString('ru-RU', {
+    timeZone: 'Europe/Moscow',
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
   });
+}
+
+const moscowDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' });
+
+export function readingDay(date = new Date()) {
+  return moscowDate.format(new Date(date));
+}
+
+export function oldestFirst(a, b) {
+  return readingDay(a.reading_date).localeCompare(readingDay(b.reading_date)) || a.id - b.id;
+}
+
+export function newestFirst(a, b) {
+  return oldestFirst(b, a);
+}
+
+export function hasDraft(draft) {
+  return !!(draft?.files?.length || draft?.queue?.some(row => row.file || row.value || row.comment));
 }
 
 export function unitForType(meterType) {

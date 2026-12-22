@@ -16,29 +16,37 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{(DATA_DIR / 'meters.db').as_posix()}")
 
-_SECRET_FILE = DATA_DIR / ".secret_key"
+
+def _secret(name: str) -> str:
+    if value := os.getenv(name):
+        return value
+    path = DATA_DIR / f".{name.lower()}"
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        value = path.read_text(encoding="utf-8").strip()
+        if not value:
+            raise RuntimeError(f"Пустой файл {path.name}")
+        return value
+    with os.fdopen(fd, "w", encoding="utf-8") as file:
+        value = secrets.token_urlsafe(32)
+        file.write(value)
+        return value
 
 
-def _load_or_create_secret_key() -> str:
-    env_key = os.getenv("SECRET_KEY")
-    if env_key:
-        return env_key
-    if _SECRET_FILE.exists():
-        stored = _SECRET_FILE.read_text(encoding="utf-8").strip()
-        if stored:
-            return stored
-    generated = secrets.token_urlsafe(32)
-    _SECRET_FILE.write_text(generated, encoding="utf-8")
-    return generated
+def initial_admin_password() -> str:
+    password = _secret("ADMIN_PASSWORD")
+    if password == "admin123" or not 6 <= len(password) <= 128:
+        raise RuntimeError("Задайте собственный пароль администратора длиной от 6 до 128 символов.")
+    return password
 
 
-SECRET_KEY = _load_or_create_secret_key()
+SECRET_KEY = _secret("SECRET_KEY")
 SESSION_COOKIE_NAME = "meter_session"
 SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_SECONDS", str(60 * 60 * 24 * 7)))
 
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@meter-ocr.local")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
 ADMIN_FULL_NAME = os.getenv("ADMIN_FULL_NAME", "Администратор системы")
 
 DEFAULT_MAX_GROWTH_PERCENT = float(os.getenv("DEFAULT_MAX_GROWTH_PERCENT", "50.0"))
