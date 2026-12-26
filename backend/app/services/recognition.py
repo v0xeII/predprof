@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from app.services.dials import UnclearDial, read_dials
+from app.services.drums import read_windows
 
 
 MIN_CONFIDENCE = 0.90
@@ -80,7 +81,7 @@ def _line(engine, gray):
     output = engine(cv2.cvtColor(gray, cv2.COLOR_GRAY2BGR), use_det=False, use_cls=False)
     if not output.txts:
         return "", 0.0
-    return output.txts[0].strip(), float(output.scores[0])
+    return output.txts[0].strip().translate(_WIDE), float(output.scores[0])
 
 
 def _check_positions(engine, binary, digits):
@@ -141,6 +142,61 @@ def _verify(engine, region, text, score, scale):
     return Result(expected, text, confidence)
 
 
+# Приводим только полноширинные десятичные знаки. Буквы вроде O не заменяем нулями.
+_WIDE = str.maketrans("０１２３４５６７８９", "0123456789")
+
+
+def _extra_window(engine, image, text, score, box, scale, serial):
+    # Красное окошко десятых иногда выделяется детектором в отдельный блок.
+    # Проверяем целую строку ещё раз. Достраивать отсутствующие цифры нельзя.
+    if scale.decimal_digits != 1 or len(text) != scale.scale_digits or score < MIN_CONFIDENCE:
+        return None
+    tl, tr, br, bl = np.asarray(box, dtype=np.float32)
+    pitch = (tr - tl) / len(text)
+    if pitch[0] <= 0 or abs(pitch[1]) > .3 * pitch[0]:
+        return None
+    wide = np.float32([tl, tr + 1.1 * pitch, br + 1.1 * pitch, bl])
+    if wide[:, 0].max() >= image.shape[1]:
+        return None
+    region = _rectify(image, wide)
+    if region is None:
+        return None
+    digits, confidence = _line(engine, cv2.cvtColor(region, cv2.COLOR_BGR2GRAY))
+    if (not digits.isascii() or not digits.isdigit() or len(digits) != len(text) + 1
+            or not digits.startswith(text) or digits == serial):
+        return None
+    return _verify(engine, region, digits, min(score, confidence), scale)
+
+
+def _windows(engine, image, rows, scale, serial):
+    count = scale.scale_digits + scale.decimal_digits
+    matches = []
+    for text, score, box in rows:
+        if not text.isascii() or not text.isdigit():
+            continue
+        if len(text) == count - 1:
+            result = _extra_window(engine, image, text, score, box, scale, serial)
+            if result is not None and result.value is not None:
+                matches.append(result)
+        elif count < len(text) <= count * 2:
+            region = _rectify(image, box)
+            if region is None:
+                continue
+            gray = cv2.cvtColor(region, cv2.COLOR_BGR2GRAY)
+            answer = read_windows(gray, count, lambda row: _line(engine, row), MIN_CONFIDENCE)
+            if answer is None:
+                continue
+            digits, confidence = answer
+            # Принимаем только удаление ложных символов между разрядами.
+            # Не допускаем замены цифр, распознанных на исходной строке.
+            original = iter(text)
+            if digits != serial and all(ch in original for ch in digits):
+                matches.append(Result(parse_digits(digits, scale), digits, confidence))
+    if len(matches) > 1:
+        return Result(error=AMBIGUOUS)
+    return matches[0] if matches else Result(error=UNCLEAR)
+
+
 def recognize(image, scale: Scale) -> Result:
     if scale.display_mode == "multi_dial":
         try:
@@ -150,14 +206,18 @@ def recognize(image, scale: Scale) -> Result:
         return Result(parse_digits(digits, scale), digits, score)
     engine = _engine()
     output = engine(image, use_det=True, use_cls=False)
-    candidates = []
+    candidates, windows = [], []
     serial = "".join(scale.serial_number.split())
     for i, raw in enumerate(output.txts or ()):
-        text = "".join(raw.split())
-        if text == serial or parse_digits(text, scale) is None:
+        text = "".join(raw.split()).translate(_WIDE)
+        if text == serial:
             continue
         box = output.boxes[i] if getattr(output, "boxes", None) is not None else None
-        candidates.append((text, float(output.scores[i]), box))
+        row = (text, float(output.scores[i]), box)
+        if parse_digits(text, scale) is not None:
+            candidates.append(row)
+        elif box is not None and text.isdecimal():
+            windows.append(row)
     if len(candidates) > 1:
         return Result(error=AMBIGUOUS)
     if candidates:
@@ -169,6 +229,8 @@ def recognize(image, scale: Scale) -> Result:
         if text == serial or parse_digits(text, scale) is None:
             return Result(error=UNCLEAR)
         region = image
+    elif 0 < len(windows) <= 16:
+        return _windows(engine, image, windows, scale, serial)
     else:
         return Result(error=UNCLEAR)
     if region is None:

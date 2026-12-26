@@ -6,6 +6,7 @@ import { AlertCircle, CalendarDays, Check, ChevronDown, History, ScanLine, X, Lo
 import { toast } from 'sonner';
 import { readingsApi, isDemo } from '../api/client';
 import { ScaleGuide } from '../components/ScaleGuide';
+import { ScaleCrop } from '../components/ScaleCrop';
 import { CameraCapture } from '../components/CameraCapture';
 import { MeterVisual } from '../components/MeterVisual';
 import { ReadingField } from '../components/ReadingField';
@@ -21,6 +22,8 @@ import {
   typeLabel,
   unitForType,
 } from '../lib/utils';
+
+const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
 
 function requestId() {
   if (crypto.randomUUID) return crypto.randomUUID();
@@ -38,8 +41,8 @@ function emptyReading(file = null) {
   return {
     file,
     localId: requestId(),
-    pending: !!file && file.size <= 15 * 1024 * 1024,
-    error: file?.size > 15 * 1024 * 1024 ? 'Файл больше 15 МиБ. Выберите другой снимок.' : null,
+    pending: !!file && file.size <= MAX_PHOTO_BYTES,
+    error: file?.size > MAX_PHOTO_BYTES ? 'Файл больше 15 МиБ. Выберите другой снимок.' : null,
     ok: false,
     value: '',
     recognized_value: null,
@@ -55,7 +58,8 @@ function fromResult(item, result, decimals) {
     ...item,
     ...result,
     pending: false,
-    value: result.ok ? result.recognized_value.toFixed(decimals).replace('.', ',') : '',
+    // У повторно выделенной шкалы мог остаться ручной ввод.
+    value: item.value || (result.ok ? result.recognized_value.toFixed(decimals).replace('.', ',') : ''),
   };
 }
 
@@ -164,7 +168,11 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
 
   useEffect(() => {
     pending.current = new Set(queue.filter((row) => row.pending).map((row) => row.localId));
-  }, [queue]);
+    // Новые фрагменты ждут завершения текущей пачки, не прерывая соседние запросы.
+    if (pending.current.size && !job.some(row => pending.current.has(row.localId))) {
+      setJob(queue.filter(row => row.pending));
+    }
+  }, [queue, job]);
 
   useLayoutEffect(() => {
     if (!meter) return;
@@ -269,6 +277,20 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   function example(mode) {
     start(mode ? [{ ...emptyReading(), example: mode, pending: true }] : [emptyReading()]);
   }
+  function cropPhoto(fragment, manualValue) {
+    if (session.snapshot().saving || !session.open) return;
+    if (session.attempt?.localId === item.localId) session.attempt = null;
+    const next = {
+      ...emptyReading(fragment.file),
+      ...fragment,
+      date: item.date,
+      dateChanged: item.dateChanged,
+      comment: item.comment,
+      value: manualValue,
+    };
+    setError('');
+    setQueue(rows => rows.map(row => row.localId === item.localId ? next : row));
+  }
   function removePhoto() {
     pending.current.delete(item.localId);
     const remaining = queue.filter((_, i) => i !== index);
@@ -314,6 +336,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   const manual = valid && value !== item.recognized_value;
   const reviewing = Boolean(item.file || item.example || item.value);
   const hasImage = Boolean(item.file || item.example);
+  const canPreview = item.file && item.file.size <= MAX_PHOTO_BYTES;
   function update(fields) {
     setError('');
     setQueue((prev) => prev.map((r, i) => (i === index ? { ...r, ...fields } : r)));
@@ -448,7 +471,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         <div className="scan-body">
           <div className="capture-side">
             {hasImage ? (
-              <div className="photo-area">
+              <div className="photo-area" data-cropped={item.crop ? true : undefined}>
                 <div className="scan-line">
                   {compactStatus ? (
                     status
@@ -485,10 +508,19 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                     <X size={18} />
                   </button>
                 </div>
-                {(!item.file || item.file.size <= 15 * 1024 * 1024) && (
+                {(!item.file || canPreview) && (
                   <MeterVisual key={item.localId} item={item} meter={meter} />
                 )}
                 {!compactStatus && status}
+                {canPreview && !(isDemo && meter.display_mode === 'multi_dial') && (
+                  <ScaleCrop
+                    item={item}
+                    demo={isDemo}
+                    dial={meter.display_mode === 'multi_dial'}
+                    disabled={saving || item.pending}
+                    onCrop={cropPhoto}
+                  />
+                )}
                 {!isDemo && !item.pending && !item.recognition_id && (
                   <small className="mt-1">При ручном вводе этот снимок не сохранится.</small>
                 )}
