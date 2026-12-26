@@ -24,7 +24,7 @@ function cells(row) {
     row.recognized_value, row.final_value, row.consumption_delta,
     row.is_manual_override ? 'Да' : 'Нет', row.manual_comment,
     row.anomalies.join(' | ') || 'Норма',
-    row.billing_status === 'sent' ? 'Тестовая отправка' : 'Не передано',
+    row.billing_status === 'tested' ? 'Тест пройден' : 'Не передано',
   ];
 }
 

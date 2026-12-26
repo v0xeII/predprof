@@ -6,10 +6,11 @@ import {
   DEMO_USERS,
 } from './mockData';
 
-import { readingDay, oldestFirst, newestFirst } from '../lib/utils';
+import { readingDay, oldestFirst, newestFirst, unitForType } from '../lib/utils';
 import { download, makeReport } from '../lib/export';
 
 const STORAGE_KEY = 'schetchik_oc_demo_v1';
+export const isDemo = true;
 
 function computeAnomalies(readings, settings) {
   const byMeter = new Map();
@@ -56,6 +57,7 @@ function computeAnomalies(readings, settings) {
         anomalies.push({
           id: nextId++,
           reading_id: r.id,
+          meter_id: r.meter_id,
           anomaly_type: 'period_too_long',
           severity: 'warning',
           message: `Пропуск периода: ${Math.round(intervalDays)} дн. (максимум ${settings.max_interval_days} дн.)`,
@@ -104,19 +106,11 @@ function buildInitialState() {
     structuredClone(DEMO_READINGS),
     structuredClone(DEMO_SETTINGS),
   );
-  const notifications = anomalies.map((a, idx) => {
-    const meter = DEMO_METERS.find((m) => m.id === a.meter_id);
-    return {
-      id: idx + 1,
-      user_id: meter?.user_id || 1,
-      reading_id: a.reading_id,
-      title: `Аномалия: № ${meter?.serial_number || a.meter_id}`,
-      message: `${meter?.location || ''}. ${a.message}`,
-      severity: a.severity,
-      is_read: false,
-      created_at: a.created_at,
-    };
-  });
+  const notifications = [];
+  for (const anomaly of anomalies) {
+    const meter = DEMO_METERS.find(m => m.id === anomaly.meter_id);
+    notify({ users: DEMO_USERS, notifications }, meter, anomaly);
+  }
 
   return {
     users: structuredClone(DEMO_USERS),
@@ -138,15 +132,29 @@ function loadState() {
     return initial;
   }
   const state = JSON.parse(raw);
-  if (!state.version) {
-    recalcAnomalies(state);
+  if (state.version !== 4) {
+    // Старое демо использовало общую отметку прочтения для владельца и администратора.
+    for (const n of [...state.notifications]) {
+      for (const user of state.users.filter(u => u.role === 'admin' && !u.is_blocked && u.id !== n.user_id)) {
+        state.notifications.push({...n, user_id: user.id, id: Math.max(...state.notifications.map(item => item.id)) + 1});
+      }
+    }
+    const originalVersion = state.version;
+    if (!originalVersion) recalcAnomalies(state);
+    if (originalVersion !== 3) {
+      for (const row of state.readings) {
+        if (row.billing_status === 'sent') row.billing_status = 'tested';
+      }
+      state.billingLogs = (state.billingLogs || []).map(log => ({...log, mode: 'mock', status_code: null,
+        status: 'tested', response_text: 'Данные остались в приложении.'}));
+    }
     saveState(state);
   }
   return state;
 }
 
 function saveState(state) {
-  state.version = 2;
+  state.version = 4;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -182,6 +190,7 @@ function enrichMeters(state) {
     const anomaliesCount = state.anomalies.filter((a) => a.meter_id === m.id).length;
     return {
       ...m,
+      scale_version: m.scale_version ?? 1,
       owner_name: owner?.full_name || '—',
       readings_count: mReadings.length,
       latest_reading_id: latest?.id ?? null,
@@ -198,6 +207,7 @@ function enrichReadings(state, meterId = null) {
     .sort(newestFirst)
     .map((r) => ({
       ...r,
+      billing_mode: 'mock',
       anomalies: state.anomalies.filter((a) => a.reading_id === r.id),
     }));
 }
@@ -214,6 +224,7 @@ function reportRows(state, meterId = null) {
     ...meters.get(r.meter_id),
     ...r,
     reading_id: r.id,
+    unit: unitForType(meters.get(r.meter_id).meter_type),
     anomalies: r.anomalies.map(a => a.message),
   }));
 }
@@ -318,7 +329,7 @@ export const metersApi = {
     }
     const now = new Date().toISOString();
     const created = {
-      id: Math.max(0, ...state.meters.map((m) => m.id)) + 1,
+      id: state.nextMeterId ?? (Math.max(0, ...state.meters.map((m) => m.id)) + 1),
       user_id: user?.id || 1,
       owner_name: user?.full_name || '—',
       meter_type: payload.meter_type,
@@ -327,9 +338,11 @@ export const metersApi = {
       scale_digits: Number(payload.scale_digits ?? 5),
       decimal_digits: Number(payload.decimal_digits ?? (payload.meter_type === 'electricity' ? 1 : 3)),
       display_mode: payload.display_mode || 'drum',
+      scale_version: 1,
       created_at: now,
       updated_at: now,
     };
+    state.nextMeterId = created.id + 1;
     state.meters.push(created);
     saveState(state);
     return enrichMeters(state).find((m) => m.id === created.id);
@@ -358,6 +371,10 @@ export const metersApi = {
       decimal_digits: Number(payload.decimal_digits ?? state.meters[idx].decimal_digits),
       updated_at: new Date().toISOString(),
     };
+    const updated = state.meters[idx];
+    const changed = ['serial_number', 'meter_type', 'display_mode', 'scale_digits', 'decimal_digits']
+      .some(key => updated[key] !== meter[key]);
+    updated.scale_version = (meter.scale_version ?? 1) + Number(changed);
     saveState(state);
     return enrichMeters(state).find((m) => m.id === Number(id));
   },
@@ -365,6 +382,7 @@ export const metersApi = {
     const state = loadState();
     const meter = requireMeter(state, id);
     const archived = state.readings.some(r => r.meter_id === meter.id);
+    state.nextMeterId ??= Math.max(0, ...state.meters.map(m => m.id)) + 1;
     if (archived) meter.archived_at = new Date().toISOString();
     else state.meters = state.meters.filter(m => m.id !== meter.id);
     saveState(state);
@@ -373,6 +391,10 @@ export const metersApi = {
 };
 
 export const readingsApi = {
+  async readPhotos(...args) {
+    const { readPhotos } = await import('../lib/readScale');
+    return readPhotos(...args);
+  },
   async listAll() {
     const state = loadState();
     const ids = new Set(visibleMeters(state).filter(m => !m.archived_at).map(m => m.id));
@@ -445,6 +467,12 @@ export const readingsApi = {
         return enrichReadings(state, meter.id).find(r => r.id === saved.id);
       }
     }
+    if (payload.expected_scale_version != null && payload.expected_scale_version !== (meter.scale_version ?? 1)) {
+      throw Object.assign(new Error('Настройки прибора изменились. Сверьте показание заново.'), {code:'scale_changed'});
+    }
+    if (payload.reading_date && readingDay(payload.reading_date) > readingDay()) {
+      throw new Error('Дата снятия не может быть позже сегодняшней.');
+    }
     const last = state.readings.filter(r => r.meter_id === meter.id).sort(newestFirst)[0];
     if ('previous_reading_id' in payload && payload.previous_reading_id !== (last?.id ?? null)) {
       throw Object.assign(new Error('У прибора новое показание. Сверьте значение ещё раз.'), {code: 'stale_previous'});
@@ -482,18 +510,7 @@ export const readingsApi = {
     recalcAnomalies(state);
 
     const createdAnomalies = state.anomalies.filter((a) => a.reading_id === newReading.id);
-    for (const a of createdAnomalies) {
-      state.notifications.unshift({
-        id: Math.max(0, ...state.notifications.map((n) => n.id)) + 1,
-        user_id: meter.user_id,
-        reading_id: newReading.id,
-        title: `Аномалия: № ${meter.serial_number}`,
-        message: `${meter.location}. ${a.message}`,
-        severity: a.severity,
-        is_read: false,
-        created_at: new Date().toISOString(),
-      });
-    }
+    for (const anomaly of createdAnomalies) notify(state, meter, anomaly);
     saveState(state);
     return enrichReadings(state, meter.id).find((r) => r.id === newReading.id);
   },
@@ -501,19 +518,16 @@ export const readingsApi = {
     const state = loadState();
     const reading = state.readings.find((r) => r.id === Number(readingId));
     if (!reading) throw new Error('Показание не найдено');
-    const meter = requireMeter(state, reading.meter_id);
-    if (reading.billing_status === 'sent') return state.billingLogs.find(l => l.reading_id === reading.id);
-    reading.billing_status = 'sent';
+    requireMeter(state, reading.meter_id);
+    if (reading.billing_status === 'tested') return state.billingLogs.find(l => l.reading_id === reading.id);
+    reading.billing_status = 'tested';
     const log = {
       id: Math.max(0, ...state.billingLogs.map((l) => l.id)) + 1,
       reading_id: reading.id,
-      target_url: 'http://127.0.0.1:8000/api/mock-billing/receive',
-      status_code: 200,
-      status: 'sent',
-      response_text: JSON.stringify({
-        accepted: true,
-        receipt_id: `BILL-${meter?.id || 0}-${reading.id}`,
-      }),
+      mode: 'mock',
+      status_code: null,
+      status: 'tested',
+      response_text: 'Данные остались в приложении.',
       created_at: new Date().toISOString(),
     };
     state.billingLogs.unshift(log);
@@ -528,30 +542,45 @@ export const readingsApi = {
   },
 };
 
+function notify(state, meter, anomaly) {
+  const people = state.users.filter(u => u.id === meter.user_id || (u.role === 'admin' && !u.is_blocked));
+  for (const user of people) {
+    state.notifications.unshift({
+      id: Math.max(0, ...state.notifications.map(n => n.id)) + 1,
+      user_id: user.id,
+      reading_id: anomaly.reading_id,
+      title: 'Аномалия · № ' + meter.serial_number,
+      message: meter.location + '. ' + anomaly.message,
+      severity: anomaly.severity,
+      is_read: false,
+      created_at: anomaly.created_at || new Date().toISOString(),
+    });
+  }
+}
+
+function inbox(state) {
+  const user = requireUser(state);
+  const meters = new Set(visibleMeters(state).map(m => m.id));
+  const readings = new Map(state.readings.filter(r => meters.has(r.meter_id)).map(r => [r.id, r.meter_id]));
+  return state.notifications.filter(n => n.user_id === user.id && readings.has(n.reading_id))
+    .map(n => Object.assign(n, {meter_id: readings.get(n.reading_id)}));
+}
+
 export const notificationsApi = {
   async list() {
-    const state = loadState();
-    const user = getCurrentUser(state);
-    const meters = new Map(state.readings.map(r => [r.id, r.meter_id]));
-    return state.notifications
-      .filter(n => meters.has(n.reading_id) && (user?.role === 'admin' || n.user_id === user?.id))
-      .map(n => ({...n, meter_id: meters.get(n.reading_id)}))
-      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    return inbox(loadState()).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   },
   async markRead(id) {
     const state = loadState();
-    const user = requireUser(state);
-    const n = state.notifications.find(x => x.id === Number(id) && (x.user_id === user.id || user.role === 'admin'));
-    if (n) n.is_read = true;
+    const item = inbox(state).find(n => n.id === Number(id));
+    if (!item) throw new Error('Уведомление не найдено.');
+    item.is_read = true;
     saveState(state);
-    return n;
+    return item;
   },
   async markAllRead() {
     const state = loadState();
-    const user = getCurrentUser(state);
-    for (const n of state.notifications) {
-      if (user?.role === 'admin' || n.user_id === user?.id) n.is_read = true;
-    }
+    for (const item of inbox(state)) item.is_read = true;
     saveState(state);
     return { ok: true };
   },

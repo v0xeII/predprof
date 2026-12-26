@@ -1,6 +1,2 @@
-import * as demo from './demo';
-import * as http from './http';
-
-// Until the server ships, local launches use the standalone demo.
-export const isDemo = import.meta.env.VITE_DEMO !== 'false';
-export const { authApi, metersApi, readingsApi, adminApi, notificationsApi } = isDemo ? demo : http;
+// Провайдер выбирается в vite.config.js до сборки. Сбой HTTP никогда не открывает демо.
+export { isDemo, authApi, metersApi, readingsApi, adminApi, notificationsApi } from '#meter-api';

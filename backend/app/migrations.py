@@ -39,7 +39,7 @@ def _upgrade_legacy(conn):
     decrease = sql("""
         SELECT id FROM (
             SELECT id, final_value, lag(final_value) OVER
-                (PARTITION BY meter_id ORDER BY reading_date, id) AS prior FROM readings
+                (PARTITION BY meter_id ORDER BY moscow_day(reading_date), id) AS prior FROM readings
         ) WHERE final_value < prior
     """).first()
     if decrease:

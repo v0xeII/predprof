@@ -1,4 +1,4 @@
-// Authentic synthetic demo dataset used when backend /api is unavailable.
+// Synthetic dataset for the explicit demo build only.
 // Persisted in localStorage so CRUD, manual overrides, anomaly recalculations,
 // notifications, billing sync and user blocking all work interactively.
 
@@ -114,25 +114,25 @@ export const DEMO_READINGS = [
     id: 101, meter_id: 1, user_id: 1, reading_date: '2026-08-18T09:15:00Z',
     recognized_value: 104.22, final_value: 104.22, consumption_delta: null,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.96,
-    billing_status: 'sent', created_at: '2026-08-18T09:16:00Z',
+    billing_status: 'tested', created_at: '2026-08-18T09:16:00Z',
   },
   {
     id: 102, meter_id: 1, user_id: 1, reading_date: '2026-09-17T10:00:00Z',
     recognized_value: 112.42, final_value: 112.42, consumption_delta: 8.2,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.94,
-    billing_status: 'sent', created_at: '2026-09-17T10:02:00Z',
+    billing_status: 'tested', created_at: '2026-09-17T10:02:00Z',
   },
   {
     id: 103, meter_id: 1, user_id: 1, reading_date: '2026-10-17T11:10:00Z',
     recognized_value: 120.44, final_value: 120.44, consumption_delta: 8.02,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.92,
-    billing_status: 'sent', created_at: '2026-10-17T11:12:00Z',
+    billing_status: 'tested', created_at: '2026-10-17T11:12:00Z',
   },
   {
     id: 104, meter_id: 1, user_id: 1, reading_date: '2026-11-16T09:40:00Z',
     recognized_value: 128.63, final_value: 128.63, consumption_delta: 8.19,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.95,
-    billing_status: 'sent', created_at: '2026-11-16T09:41:00Z',
+    billing_status: 'tested', created_at: '2026-11-16T09:41:00Z',
   },
   {
     id: 105, meter_id: 1, user_id: 1, reading_date: '2026-12-18T11:20:00Z',
@@ -146,25 +146,25 @@ export const DEMO_READINGS = [
     id: 201, meter_id: 2, user_id: 1, reading_date: '2026-09-18T13:00:00Z',
     recognized_value: 4195.8, final_value: 4195.8, consumption_delta: null,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.93,
-    billing_status: 'sent', created_at: '2026-09-18T13:02:00Z',
+    billing_status: 'tested', created_at: '2026-09-18T13:02:00Z',
   },
   {
     id: 202, meter_id: 2, user_id: 1, reading_date: '2026-10-18T12:20:00Z',
     recognized_value: 4399.0, final_value: 4399.0, consumption_delta: 203.2,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.95,
-    billing_status: 'sent', created_at: '2026-10-18T12:22:00Z',
+    billing_status: 'tested', created_at: '2026-10-18T12:22:00Z',
   },
   {
     id: 203, meter_id: 2, user_id: 1, reading_date: '2026-11-17T14:00:00Z',
     recognized_value: 4598.2, final_value: 4598.2, consumption_delta: 199.2,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.97,
-    billing_status: 'sent', created_at: '2026-11-17T14:01:00Z',
+    billing_status: 'tested', created_at: '2026-11-17T14:01:00Z',
   },
   {
     id: 204, meter_id: 2, user_id: 1, reading_date: '2026-12-17T14:10:00Z',
     recognized_value: 4812.1, final_value: 4812.4, consumption_delta: 214.2,
     is_manual_override: true, manual_comment: 'Уточнена десятая доля', recognition_confidence: 0.87,
-    billing_status: 'sent', created_at: '2026-12-17T14:12:00Z',
+    billing_status: 'tested', created_at: '2026-12-17T14:12:00Z',
   },
 
   // Meter 3: multi-dial water HVS — clean
@@ -172,19 +172,19 @@ export const DEMO_READINGS = [
     id: 301, meter_id: 3, user_id: 1, reading_date: '2026-09-16T08:40:00Z',
     recognized_value: 328, final_value: 328, consumption_delta: null,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.90,
-    billing_status: 'sent', created_at: '2026-09-16T08:42:00Z',
+    billing_status: 'tested', created_at: '2026-09-16T08:42:00Z',
   },
   {
     id: 302, meter_id: 3, user_id: 1, reading_date: '2026-10-16T09:10:00Z',
     recognized_value: 335, final_value: 335, consumption_delta: 7,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.92,
-    billing_status: 'sent', created_at: '2026-10-16T09:11:00Z',
+    billing_status: 'tested', created_at: '2026-10-16T09:11:00Z',
   },
   {
     id: 303, meter_id: 3, user_id: 1, reading_date: '2026-11-16T09:30:00Z',
     recognized_value: 341, final_value: 341, consumption_delta: 6,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.91,
-    billing_status: 'sent', created_at: '2026-11-16T09:32:00Z',
+    billing_status: 'tested', created_at: '2026-11-16T09:32:00Z',
   },
   {
     id: 304, meter_id: 3, user_id: 1, reading_date: '2026-12-16T09:45:00Z',
@@ -198,13 +198,13 @@ export const DEMO_READINGS = [
     id: 401, meter_id: 4, user_id: 3, reading_date: '2026-10-02T15:00:00Z',
     recognized_value: 12090.4, final_value: 12090.4, consumption_delta: null,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.96,
-    billing_status: 'sent', created_at: '2026-10-02T15:02:00Z',
+    billing_status: 'tested', created_at: '2026-10-02T15:02:00Z',
   },
   {
     id: 402, meter_id: 4, user_id: 3, reading_date: '2026-11-01T15:20:00Z',
     recognized_value: 12406.7, final_value: 12406.7, consumption_delta: 316.3,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.95,
-    billing_status: 'sent', created_at: '2026-11-01T15:22:00Z',
+    billing_status: 'tested', created_at: '2026-11-01T15:22:00Z',
   },
   {
     id: 403, meter_id: 4, user_id: 3, reading_date: '2026-12-15T16:30:00Z',
@@ -218,13 +218,13 @@ export const DEMO_READINGS = [
     id: 501, meter_id: 5, user_id: 3, reading_date: '2026-11-15T11:30:00Z',
     recognized_value: 74.11, final_value: 74.11, consumption_delta: null,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.94,
-    billing_status: 'sent', created_at: '2026-11-15T11:31:00Z',
+    billing_status: 'tested', created_at: '2026-11-15T11:31:00Z',
   },
   {
     id: 502, meter_id: 5, user_id: 3, reading_date: '2026-12-14T12:00:00Z',
     recognized_value: 79.64, final_value: 79.64, consumption_delta: 5.53,
     is_manual_override: false, manual_comment: null, recognition_confidence: 0.95,
-    billing_status: 'sent', created_at: '2026-12-14T12:01:00Z',
+    billing_status: 'tested', created_at: '2026-12-14T12:01:00Z',
   },
 ];
 
@@ -232,19 +232,19 @@ export const DEMO_BILLING_LOGS = [
   {
     id: 1,
     reading_id: 104,
-    target_url: 'http://127.0.0.1:8000/api/mock-billing/receive',
-    status_code: 200,
-    status: 'sent',
-    response_text: '{"accepted":true,"receipt_id":"BILL-1-104"}',
+    mode: 'mock',
+    status_code: null,
+    status: 'tested',
+    response_text: 'Данные остались в приложении.',
     created_at: '2026-11-16T09:42:00Z',
   },
   {
     id: 2,
     reading_id: 204,
-    target_url: 'http://127.0.0.1:8000/api/mock-billing/receive',
-    status_code: 200,
-    status: 'sent',
-    response_text: '{"accepted":true,"receipt_id":"BILL-2-204"}',
+    mode: 'mock',
+    status_code: null,
+    status: 'tested',
+    response_text: 'Данные остались в приложении.',
     created_at: '2026-12-17T14:15:00Z',
   },
 ];

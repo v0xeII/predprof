@@ -52,6 +52,19 @@ it('does not duplicate a retried reading or overwrite another reading', async ()
   expect((await readingsApi.listForMeter(1))).toHaveLength(6);
 });
 
+it('sends the original scale version and stops a manual reading if the scale has changed', async () => {
+  const fetch = vi.fn().mockResolvedValue({status: 201, ok: true, json: async () => ({})});
+  vi.stubGlobal('fetch', fetch);
+  await http.readingsApi.create({...body, expected_scale_version: 3});
+  expect(JSON.parse(fetch.mock.calls[0][1].body).expected_scale_version).toBe(3);
+  const meter = await metersApi.create({serial_number:'00123', location:'Дом 1', meter_type:'water'});
+  const changed = await metersApi.update(meter.id, {decimal_digits:1});
+  expect(changed.scale_version).toBe(meter.scale_version+1);
+  await expect(readingsApi.create({...body, meter_id:meter.id, previous_reading_id:null,
+    expected_scale_version:meter.scale_version})).rejects.toMatchObject({code:'scale_changed'});
+  expect(await readingsApi.listForMeter(meter.id)).toHaveLength(0);
+});
+
 it('compares calendar days in Moscow and accepts exact growth and interval boundaries', async () => {
   authApi.switchDemoRole('admin');
   const meter = await metersApi.create({serial_number:'007',location:'Дом',meter_type:'water'});

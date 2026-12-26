@@ -2,7 +2,8 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
 import { isDemo, authApi, metersApi, readingsApi, notificationsApi, adminApi } from './api/client';
-import { Layout } from './components/Layout';
+import { Brand, Layout } from './components/Layout';
+import { LoaderCircle, RefreshCw, WifiOff } from 'lucide-react';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ScanPage from './pages/ScanPage';
@@ -40,17 +41,48 @@ function AppShell() {
     return () => { cancelled = true; };
   }, [booting]);
 
-  if (booting) return <p className="p-6" role="status">Загрузка…</p>;
-  if (error) return <LoadError message={error} retry={() => { setError(''); setBooting(true); }} />;
+  useEffect(() => {
+    if (!user || isDemo) return;
+    let active = true;
+    async function checkAccess() {
+      try {
+        const account = await authApi.me();
+        if (active && (account.id !== user.id || account.role !== user.role)) setUser(account);
+      } catch (err) {
+        if (active && (err.status === 401 || err.code === 'blocked')) setUser(null);
+      }
+    }
+    window.addEventListener('focus', checkAccess);
+    window.addEventListener('access-changed', checkAccess);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', checkAccess);
+      window.removeEventListener('access-changed', checkAccess);
+    };
+  }, [user]);
+
+  if (booting) return <Loading>Проверяем вход…</Loading>;
+  if (error) return <LoadError standalone message={error} retry={() => { setError(''); setBooting(true); }} />;
   if (!user) return <LoginPage onAuthenticated={setUser} />;
-  return <Workspace key={user.id} user={user} setUser={setUser} />;
+  return <Workspace key={user.id + user.role} user={user} setUser={setUser} />;
 }
 
-function LoadError({ message, retry }) {
+function Loading({ children }) {
   return (
-    <section className="empty space-y-4">
+    <div className="connection-screen" role="status">
+      <Brand />
+      <p className="inline-flex items-center gap-2"><LoaderCircle size={17} className="animate-spin" />{children}</p>
+    </div>
+  );
+}
+
+function LoadError({ message, retry, standalone }) {
+  return (
+    <section className={standalone ? 'connection-screen' : 'connection-alert paper'}>
+      {standalone && <Brand />}
+      <WifiOff size={20} />
       <p role="alert">{message}</p>
-      <button className="btn primary" onClick={retry}>Повторить</button>
+      <button className="btn primary" onClick={retry}><RefreshCw size={17} />Повторить</button>
     </section>
   );
 }
@@ -69,6 +101,11 @@ function Workspace({ user, setUser }) {
         metersApi.list(), metersApi.list({ archived: true }), readingsApi.listAll(), adminApi.getSettings(),
       ]);
       if (current !== generation.current) return;
+      const selected = scanDraft.current?.meterId;
+      if (selected && !meters.some(meter => meter.id === selected)) {
+        scanDraft.current = null;
+        toast.info('Прибор больше не доступен для ввода. Его черновик закрыт.');
+      }
       setData({ meters, archive, readings, settings });
       setError('');
       notificationsApi.list()
@@ -113,7 +150,7 @@ function Workspace({ user, setUser }) {
     }
   }
 
-  if (!data && !error) return <p role="status" className="p-6">Загрузка…</p>;
+  if (!data && !error) return <Loading>Загружаем приборы и показания…</Loading>;
   const { meters, archive, readings, settings } = data || {};
   return (
     <Layout

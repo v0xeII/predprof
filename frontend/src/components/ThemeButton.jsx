@@ -22,7 +22,7 @@ export function ThemeButton() {
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#171d28' : '#ffffff');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#182622' : '#ffffff');
   }, [dark]);
   const label = dark ? 'Светлая тема' : 'Тёмная тема';
   return (

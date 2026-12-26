@@ -12,7 +12,7 @@ os.environ.update(
     DATABASE_URL=f"sqlite:///{ROOT.as_posix()}/tests.db",
     FRONTEND_DIST_DIR=str(ROOT / "dist"), ADMIN_USERNAME="admin", ADMIN_PASSWORD="test-admin-only",
     ADMIN_EMAIL="admin@example.org", SECRET_KEY="temporary-test-key",
-    SMTP_HOST="", BILLING_WEBHOOK_URL="", DEFAULT_MAX_GROWTH_PERCENT="50",
+    SMTP_HOST="", BILLING_WEBHOOK_URL="", BILLING_API_KEY="", DEFAULT_MAX_GROWTH_PERCENT="50",
     DEFAULT_MIN_INTERVAL_DAYS="20", DEFAULT_MAX_INTERVAL_DAYS="35",
 )
 

@@ -61,9 +61,13 @@ SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "")
 SMTP_USE_TLS = os.getenv("SMTP_USE_TLS", "true").lower() in {"1", "true", "yes"}
 
-# Optional external billing webhook URL; when empty, internal mock receiver URL is recorded/used
-BILLING_WEBHOOK_URL = os.getenv("BILLING_WEBHOOK_URL", "")
+BILLING_WEBHOOK_URL = os.getenv("BILLING_WEBHOOK_URL", "").strip()
 BILLING_API_KEY = os.getenv("BILLING_API_KEY", "")
+
+
+def billing_mode():
+    return "external" if BILLING_WEBHOOK_URL else "mock"
+
 
 # Maximum uploaded photo size in bytes (15 MB)
 MAX_UPLOAD_SIZE_BYTES = int(os.getenv("MAX_UPLOAD_SIZE_BYTES", str(15 * 1024 * 1024)))

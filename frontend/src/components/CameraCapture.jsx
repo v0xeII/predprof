@@ -22,6 +22,10 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
       setError('');
       setReady(false);
       setTorch(null);
+      if (!window.isSecureContext) {
+        setError('Для съёмки откройте приложение по HTTPS. Можно выбрать готовую фотографию.');
+        return;
+      }
       try {
         stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
@@ -30,8 +34,11 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
         if (cancelled) return stop();
         video.current.srcObject = stream;
         if (stream.getVideoTracks()[0]?.getCapabilities?.().torch) setTorch(false);
-      } catch {
-        if (!cancelled) setError('Камера недоступна. Разрешите доступ в браузере или выберите снимок.');
+      } catch (reason) {
+        if (cancelled) return;
+        setError(reason.name === 'NotAllowedError'
+          ? 'Браузер запретил съёмку. Разрешите доступ к камере в настройках сайта или выберите снимок.'
+          : 'Камера недоступна. Закройте другие приложения с камерой или выберите снимок.');
       }
     }
     start();

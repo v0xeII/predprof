@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { readingsApi, metersApi, adminApi, authApi } from '../api/client';
 import ScanPage from './ScanPage';
@@ -76,6 +76,51 @@ it('does not resubmit a saved draft when refresh fails', async () => {
   fireEvent.submit(field.form);
   await waitFor(() => expect(refresh).toHaveBeenCalled());
   expect(draft.current).toBeNull();
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('does not clear another draft when a response arrives after leaving the form', async () => {
+  const draft = { current: null };
+  const meters = await metersApi.list();
+  let resolve;
+  const delayed = {promise: new Promise(done => { resolve = done; })};
+  vi.spyOn(readingsApi, 'create').mockReturnValue(delayed.promise);
+  const first = render(<MemoryRouter><ScanPage meters={meters} readings={[]}
+    onDataChanged={vi.fn()} draft={draft} /></MemoryRouter>);
+  const value = screen.getByLabelText('Показание, м³');
+  fireEvent.change(value, {target: {value:'101'}});
+  fireEvent.submit(value.form);
+  first.unmount();
+  draft.current = null;
+  render(<MemoryRouter><ScanPage meters={[meters[1]]} readings={[]}
+    onDataChanged={vi.fn()} draft={draft} /></MemoryRouter>);
+  fireEvent.change(screen.getByLabelText('Показание, кВт·ч'), {target:{value:'338,1'}});
+  await act(async () => resolve({id: 55}));
+  expect(draft.current?.meterId).toBe(meters[1].id);
+  expect(draft.current?.queue[0].value).toBe('338,1');
+});
+
+it('removes just the confirmed photo even while the batch is off screen', async () => {
+  let resolve;
+  const delayed = {promise: new Promise(done => { resolve = done; })};
+  const save = vi.spyOn(readingsApi, 'create').mockReturnValue(delayed.promise);
+  const queue = ['100', '111'].map((value, i) => ({
+    value, localId: String(i), file: {name: i + '.jpg', size: 20 * 1024 * 1024},
+    date: '2026-01-0' + (i + 1), comment: '', recognized_value: i === 0 ? 100 : 110, ok: true,
+  }));
+  const draft = {current:{meterId: 1, queue}};
+  const page = <MemoryRouter><ScanPage meters={await metersApi.list()} readings={[]}
+    onDataChanged={vi.fn()} draft={draft} /></MemoryRouter>;
+  const first = render(page);
+  fireEvent.submit(screen.getByLabelText('Показание, м³').form);
+  first.unmount();
+  const during = render(page);
+  expect(screen.getByLabelText('Показание, м³').disabled).toBe(true);
+  during.unmount();
+  await act(async () => resolve({id: 53}));
+  render(page);
+  expect(screen.getByLabelText('Показание, м³').value).toBe('111');
+  expect(draft.current.queue).toHaveLength(1);
   expect(save).toHaveBeenCalledTimes(1);
 });
 

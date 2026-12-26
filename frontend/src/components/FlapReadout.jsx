@@ -29,7 +29,7 @@ export function FlapReadout({
       ))}
       {decDigits.length > 0 && (
         <>
-          <span className="dial-cell">,</span>
+          <span className="dial-comma">,</span>
           {decDigits.map((d, i) => (
             <span key={`d-${i}`} className={cn('dial-cell dial-cell--dec', sizeClass)}>
               {d}

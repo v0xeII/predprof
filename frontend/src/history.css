@@ -1,0 +1,203 @@
+.meter-plot,
+.records,
+.report-table {
+  overflow: hidden;
+}
+.meter-plot {
+  padding: 22px 24px;
+  margin-bottom: 20px;
+}
+.plot-heading,
+.plot-resource,
+.plot-key,
+.plot-key span,
+.latest-digits,
+.date-with-photo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.plot-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 15px;
+}
+.plot-resource {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plot-resource small {
+  margin-top: 4px;
+}
+.latest-digits {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.latest-digits .dial-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(15px, 2vw, 21px);
+  width: 1.06em;
+  height: 1.55em;
+  color: #fff;
+  background: #19382f;
+  border-radius: 4px;
+}
+.latest-digits .dial-cell--dec {
+  background: #a63c39;
+}
+:root[data-theme='dark'] .latest-digits .dial-cell:not(.dial-cell--dec) {
+  background: #34554b;
+}
+.latest-digits .dial-comma {
+  color: var(--color-ink);
+  font-weight: 700;
+  align-self: flex-end;
+  font-size: 19px;
+  width: 8px;
+  text-align: center;
+}
+.consumption-chart {
+  height: 204px;
+  margin-inline: -14px 0;
+}
+.plot-key {
+  padding-top: 8px;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  color: var(--color-muted);
+  font-size: 13px;
+}
+.plot-key span {
+  gap: 7px;
+}
+.plot-key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+  background: var(--color-chart);
+}
+.plot-key i.alert {
+  background: #db842e;
+}
+.plot-key i.limit {
+  width: 18px;
+  height: 0;
+  border-radius: 0;
+  border-bottom: 2px dashed var(--color-warn);
+  background: none;
+}
+.records .section-title,
+.report-table .section-title {
+  padding: 20px 24px;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.records .section-title span {
+  color: var(--color-muted);
+  font-size: 16px;
+  font-weight: 500;
+}
+.history-data td[data-label='Статус'] {
+  min-width: 164px;
+}
+.history-data td[data-label='Статус'] > div {
+  line-height: 1.4;
+}
+.history-data .badge {
+  text-align: left;
+}
+.history-data .badge.ultra {
+  color: var(--color-water);
+}
+.date-with-photo {
+  gap: 4px;
+}
+.view-reading {
+  height: 36px;
+  width: 36px;
+  display: grid;
+  place-items: center;
+  color: var(--color-accent);
+  border-radius: 8px;
+}
+.view-reading:hover {
+  background: var(--color-highlight);
+}
+.reading-photo {
+  max-width: 700px;
+  overflow-wrap: anywhere;
+}
+.reading-photo .reading-image {
+  position: relative;
+  overflow: auto;
+  max-height: 46dvh;
+  border-radius: 10px;
+  background: var(--color-subtle);
+}
+.reading-image button {
+  display: block;
+  width: 100%;
+  cursor: zoom-in;
+}
+.reading-image button:focus-visible {
+  outline-offset: -3px;
+}
+.reading-image img {
+  width: 100%;
+  max-height: 46dvh;
+  object-fit: contain;
+}
+.reading-image svg {
+  background: #132d25c9;
+  width: 40px;
+  height: 40px;
+  padding: 10px;
+  border-radius: 50%;
+  color: white;
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+}
+.reading-image.enlarged button {
+  width: 180%;
+  cursor: zoom-out;
+}
+.reading-image.enlarged img {max-height: none;}
+.photo-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 20px;
+}
+.photo-comparison dt {
+  color: var(--color-muted);
+}
+.photo-comparison dd {
+  font-size: 20px;
+  font-weight: 600;
+  margin-block: 4px;
+}
+@media (max-width: 820px) {
+  .history-filter .meter-choice {margin-top: 0;}
+  .history-filter .chosen-meter {background: var(--color-surface); border: 1px solid var(--color-line);}
+  .meter-plot {padding: 18px 16px;}
+  .latest-digits {width: 100%; justify-content: space-between;}
+  .plot-resource {font-size: 14px;}
+  .consumption-chart {height: 174px; margin-inline: -28px -8px;}
+  .records .section-title, .report-table .section-title {padding: 16px;}
+  .data tr {padding: 16px;}
+  .data tr td[data-label='Дата']:has(.view-reading) {line-height: 44px;}
+  .data td .view-reading {width: 44px; height: 44px; background: var(--color-highlight);}
+  .history-data td[data-label='Статус'] {min-width: 0;}
+  .history-data td[data-label='Статус'] > div {max-width: 76%; margin-left: auto;}
+  .history-data td[data-label='Статус'] .badge {text-align: right;}
+  .history-data td[data-label='Статус'] .badge i {display: none;}
+}
+@media (max-width: 600px) {
+  .latest-digits .dial-cell {font-size: clamp(12px, 3.8vw, 19px);}
+  .photo-comparison dd {font-size: 16px;}
+  .plot-key {gap: 5px 16px;}
+}

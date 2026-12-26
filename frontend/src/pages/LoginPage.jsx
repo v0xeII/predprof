@@ -1,3 +1,4 @@
+import { Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { ThemeButton } from '../components/ThemeButton';
 import { useState } from 'react';
 import { Brand } from '../components/Layout';
@@ -7,6 +8,7 @@ import { Button } from '../components/ui/Button';
 
 export default function LoginPage({ onAuthenticated }) {
   const [tab, setTab] = useState('login');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState({
@@ -18,6 +20,7 @@ export default function LoginPage({ onAuthenticated }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
     try {
@@ -47,42 +50,37 @@ export default function LoginPage({ onAuthenticated }) {
     }
   }
 
+  const login = tab === 'login';
+  function switchTab() {
+    setError('');
+    setShowPassword(false);
+    setForm({ username: '', password: '', email: '', full_name: '' });
+    setTab(login ? 'register' : 'login');
+  }
+
   return (
     <main className="login">
       <ThemeButton />
-      <div className="login-layout">
-        <div className="login-cover">
-          <Brand />
-          <h1>Учёт воды и электроэнергии</h1>
+      <section className="login-cover" aria-label="Отсчёт">
+        <Brand />
+        <div className="login-intro">
+          <h1>Учёт воды и&nbsp;электроэнергии</h1>
+          <p>Сфотографируйте счётчик, сверьте цифры и&nbsp;сохраните показания в&nbsp;журнале.</p>
         </div>
-        <div className="space-y-5 sheet">
-          <div className="segments">
-            <button
-              type="button"
-              onClick={() => {
-                setTab('login');
-                setError('');
-              }}
-              aria-pressed={tab === 'login'}
-            >
-              Вход
+        <img src="/quarter.svg" className="quarter" alt="" />
+      </section>
+      <section className="login-layout">
+        <div className="sheet">
+          <h2>{login ? 'Вход в журнал' : 'Регистрация'}</h2>
+          <p className="auth-switch">
+            {login ? 'Нет аккаунта?' : 'Уже есть аккаунт?'}{' '}
+            <button type="button" className="link" onClick={switchTab} disabled={loading}>
+              {login ? 'Регистрация' : 'Вход'}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (tab === 'login') setForm({ username: '', password: '', email: '', full_name: '' });
-                setTab('register');
-                setError('');
-              }}
-              aria-pressed={tab === 'register'}
-            >
-              Регистрация
-            </button>
-          </div>
-
+          </p>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
-              <div className="notice">
+              <div className="notice" role="alert">
                 {error}
               </div>
             )}
@@ -97,7 +95,10 @@ export default function LoginPage({ onAuthenticated }) {
                 value={form.username}
                 onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))}
                 className="ui-input"
-                placeholder="inspector"
+                placeholder={login ? 'Введите логин' : 'Например, inspector'}
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 minLength={tab === 'register' ? 3 : 1}
                 maxLength={tab === 'register' ? 64 : 160}
                 autoComplete="username"
@@ -112,6 +113,8 @@ export default function LoginPage({ onAuthenticated }) {
                   </label>
                   <input
                     id="auth-fullname"
+                    minLength={2}
+                    maxLength={160}
                     autoComplete="name"
                     required
                     value={form.full_name}
@@ -131,7 +134,8 @@ export default function LoginPage({ onAuthenticated }) {
                     value={form.email}
                     onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
                     className="ui-input"
-                    placeholder="ivan@example.ru"
+                    placeholder="ivan@example.org"
+                    maxLength={160}
                     autoComplete="email"
                   />
                 </div>
@@ -142,38 +146,52 @@ export default function LoginPage({ onAuthenticated }) {
               <label htmlFor="auth-password" className="block text-[13px] font-medium text-ink">
                 Пароль
               </label>
-              <input
-                id="auth-password"
-                minLength={tab === 'register' ? 6 : 1}
-                maxLength={128}
-                type="password"
-                required
-                value={form.password}
-                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                className="ui-input"
-                placeholder="Минимум 6 символов"
-                autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-              />
+              <div className="password-field">
+                <input
+                  id="auth-password"
+                  minLength={tab === 'register' ? 6 : 1}
+                  maxLength={128}
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={form.password}
+                  onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                  className="ui-input"
+                  placeholder={login ? 'Введите пароль' : 'Минимум 6 символов'}
+                  autoComplete={login ? 'current-password' : 'new-password'}
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                </button>
+              </div>
             </div>
 
             <Button type="submit" variant="primary" size="lg" disabled={loading} className="w-full">
-              {tab === 'login' ? 'Войти' : 'Создать аккаунт'}
+              {loading ? 'Подождите…' : login ? 'Войти' : 'Создать аккаунт'}
+              {!loading && <ArrowRight size={18} />}
             </Button>
           </form>
 
-          {isDemo && <div className="border-t border-border pt-4 space-y-2.5">
-            <div className="text-[12px] text-muted text-center">Демо хранит данные в этом браузере. Используйте только тестовые данные.</div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button size="sm" variant="secondary" onClick={() => handleQuickDemo('user')}>
-                Обходчик
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => handleQuickDemo('admin')}>
-                Администратор
-              </Button>
+          {isDemo && (
+            <div className="border-t border-border pt-4 mt-6 space-y-2.5">
+              <div className="text-[12px] text-muted text-center">
+                Демо сохраняет данные в браузере. Используйте вымышленные данные.
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Button size="sm" variant="secondary" onClick={() => handleQuickDemo('user')}>
+                  Обходчик
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => handleQuickDemo('admin')}>
+                  Администратор
+                </Button>
+              </div>
             </div>
-          </div>}
+          )}
         </div>
-      </div>
+      </section>
     </main>
   );
 }

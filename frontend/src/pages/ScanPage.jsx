@@ -1,35 +1,50 @@
 import { UnavailableMeter } from '../components/UnavailableMeter';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { scanQueue } from '../lib/scanQueue';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  AlertCircle,
-  CalendarDays,
-  MessageSquare,
-  Check,
-  ChevronDown,
-  History,
-  ScanLine,
-  X,
-  LoaderCircle,
-} from 'lucide-react';
+import { AlertCircle, CalendarDays, Check, ChevronDown, History, ScanLine, X, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { readingsApi, isDemo } from '../api/client';
+import { ScaleGuide } from '../components/ScaleGuide';
 import { CameraCapture } from '../components/CameraCapture';
 import { MeterVisual } from '../components/MeterVisual';
 import { ReadingField } from '../components/ReadingField';
 import { Button } from '../components/ui/Button';
 import { ResourceIcon } from '../components/ui/Badge';
-import { newestFirst, readingDay, hasDraft, formatRuNumber, formatRuDate, typeLabel, unitForType } from '../lib/utils';
+import {
+  newestFirst,
+  readingDay,
+  hasDraft,
+  formatConfidence,
+  formatRuNumber,
+  formatRuDate,
+  typeLabel,
+  unitForType,
+} from '../lib/utils';
+
+function requestId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  // На локальном HTTP доступен getRandomValues, даже когда randomUUID скрыт браузером.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  return Array.from(
+    bytes,
+    (b, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + b.toString(16).padStart(2, '0')
+  ).join('');
+}
 
 function emptyReading(file = null) {
   return {
     file,
+    localId: requestId(),
     pending: !!file && file.size <= 15 * 1024 * 1024,
     error: file?.size > 15 * 1024 * 1024 ? 'Файл больше 15 МиБ. Выберите другой снимок.' : null,
     ok: false,
     value: '',
     recognized_value: null,
     date: readingDay(),
+    dateChanged: false,
     comment: '',
     allowDecrease: false,
   };
@@ -50,32 +65,72 @@ export default function ScanPage(props) {
   const [, setRefresh] = useState(0);
   const navigate = useNavigate();
   const saved = props.draft.current;
-  if (target !== null && !props.meters.some(m => String(m.id) === target)) return <UnavailableMeter />;
-  if (!target && !saved?.meterId && props.meters.length > 1 && (params.has('camera') || saved?.files?.length)) {
+  if (target !== null && !props.meters.some((m) => String(m.id) === target)) return <UnavailableMeter />;
+  if (
+    !target &&
+    !saved?.meterId &&
+    props.meters.length > 1 &&
+    (params.has('camera') || saved?.files?.length)
+  ) {
     return (
-      <section className="scan-page space-y-4">
+      <section className="scan-page scan-choice">
         <h1>Выберите прибор</h1>
-        {props.meters.map(meter => (
-          <button key={meter.id} className="meter-switch w-full text-left" onClick={() =>
-            navigate('/scan?meterId=' + meter.id + (params.has('camera') ? '&camera=1' : ''), { replace: true })
-          }>
-            <ResourceIcon type={meter.meter_type} />
-            <div>
-              <strong>{meter.location}</strong>
-              <small>{typeLabel(meter.meter_type)} · № {meter.serial_number}</small>
-            </div>
-          </button>
-        ))}
+        <div className="paper">
+          {props.meters.map((meter) => (
+            <button
+              key={meter.id}
+              className="meter-switch w-full text-left"
+              onClick={() =>
+                navigate('/scan?meterId=' + meter.id + (params.has('camera') ? '&camera=1' : ''), {
+                  replace: true,
+                })
+              }
+            >
+              <ResourceIcon type={meter.meter_type} />
+              <div>
+                <strong>{meter.location}</strong>
+                <small>
+                  {typeLabel(meter.meter_type)} · № {meter.serial_number}
+                </small>
+              </div>
+              <ChevronDown size={18} className="-rotate-90" />
+            </button>
+          ))}
+        </div>
       </section>
     );
   }
   if (target && saved?.meterId && String(saved.meterId) !== target && hasDraft(saved)) {
     return (
-      <section className="panel empty space-y-4">
+      <section className="paper empty space-y-4">
         <h1>Остались несохранённые показания</h1>
-        <Link className="btn primary" to="/scan">Вернуться к черновику</Link>
-        <Button onClick={() => { props.draft.current = null; setRefresh(n => n + 1); }}>
+        <Link className="btn primary" to="/scan">
+          Вернуться к черновику
+        </Link>
+        <Button
+          onClick={() => {
+            props.draft.current = null;
+            setRefresh((n) => n + 1);
+          }}
+        >
           Удалить черновик и сменить прибор
+        </Button>
+      </section>
+    );
+  }
+  const source = props.meters.find(m => m.id === saved?.meterId);
+  if (source && saved.scaleVersion != null && saved.scaleVersion !== source.scale_version) {
+    return (
+      <section className="paper empty space-y-4">
+        <h1>Параметры прибора изменились</h1>
+        <p>Проверьте номер {source.serial_number}, ресурс и разряды. Перед сохранением нужно сверить цифры заново.</p>
+        <p>Снимки останутся в очереди. Ручные значения будут сброшены.</p>
+        <Button variant="primary" onClick={() => {
+          const queue = saved.queue.map(row => ({ ...emptyReading(row.file), date: row.date, comment: row.comment }));
+          props.draft.current = scanQueue(source.id, source.scale_version, queue);
+          setRefresh(n => n + 1);
+        }}>
+          Начать сверку заново
         </Button>
       </section>
     );
@@ -86,29 +141,36 @@ export default function ScanPage(props) {
 function ScanForm({ meters, readings, onDataChanged, draft }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [initial] = useState(() => {
+  const [session] = useState(() => {
     const target = Number(params.get('meterId'));
     const saved = draft.current;
     const meterId = target || (hasDraft(saved) && saved.meterId) || meters[0]?.id;
     const useSaved = saved && (!saved.meterId || saved.meterId === meterId);
+    if (useSaved && saved.snapshot) return saved;
     const files = useSaved && saved.files?.length ? saved.files : [];
     const queue = (useSaved && saved.queue) || (files.length ? files.map(emptyReading) : [emptyReading()]);
-    return { meterId, queue, index: useSaved ? saved.index || 0 : 0 };
+    const meter = meters.find(m => m.id === meterId);
+    return scanQueue(meterId, meter?.scale_version, queue, useSaved ? saved.index || 0 : 0);
   });
-  const meterId = initial.meterId;
+  const meterId = session.meterId;
   const meter = meters.find((m) => m.id === meterId);
-  const attempt = useRef(null);
-  const [queue, setQueue] = useState(initial.queue);
-  const [index, setIndex] = useState(initial.index);
-  const [job, setJob] = useState(() => initial.queue.filter((r) => r.pending));
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const { queue, index, saving, error } = useSyncExternalStore(session.subscribe, session.snapshot);
+  const [job, setJob] = useState(() => queue.filter((r) => r.pending));
+  const setError = error => session.update({ error });
+  const setIndex = index => session.update({ index });
+  const setQueue = next => session.update({ queue: typeof next === 'function' ? next(session.queue) : next });
   const item = queue[index];
+  const pending = useRef(new Set());
 
   useEffect(() => {
-    if (meter) draft.current = hasDraft({queue}) || queue.some(row => row.example)
-      ? { meterId: meter.id, queue, index } : null;
-  }, [meter?.id, queue, index, draft]);
+    pending.current = new Set(queue.filter((row) => row.pending).map((row) => row.localId));
+  }, [queue]);
+
+  useLayoutEffect(() => {
+    if (!meter) return;
+    if (hasDraft({ queue }) || queue.some(row => row.example)) draft.current = session;
+    else if (draft.current === session) draft.current = null;
+  }, [meter?.id, queue, session, draft]);
 
   useEffect(() => {
     if (!meter || !job.length) return;
@@ -117,27 +179,46 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     function receive(i, result) {
       if (signal.aborted) return;
       setQueue((prev) =>
-        prev.map((row) => (row === job[i] ? fromResult(row, result, meter.decimal_digits) : row)),
+        prev.map((row) =>
+          row.pending && row.localId === job[i].localId ? fromResult(row, result, meter.decimal_digits) : row
+        )
       );
     }
     function failPending(message) {
       job.forEach((_, i) => receive(i, { ok: false, error: message }));
     }
-    const timeout = setTimeout(
-      () => {
-        failPending('Распознавание заняло слишком много времени. Введите показание вручную.');
-        controller.abort();
-      },
-      30000 + job.length * 5000,
-    );
+    const timeout =
+      isDemo &&
+      setTimeout(
+        () => {
+          failPending('Распознавание заняло слишком много времени. Введите показание вручную.');
+          controller.abort();
+        },
+        30000 + job.length * 5000
+      );
     async function run() {
       if (!isDemo) {
         for (const [index, row] of job.entries()) {
           if (signal.aborted) break;
+          if (!pending.current.has(row.localId)) continue;
+          const photo = new AbortController();
+          const abort = () => photo.abort();
+          const timer = setTimeout(abort, 40000);
+          signal.addEventListener('abort', abort);
           try {
-            receive(index, await readingsApi.recognize(meter.id, row.file, signal));
+            receive(index, await readingsApi.recognize(meter.id, row.file, photo.signal));
           } catch (err) {
-            receive(index, { ok: false, error: err.message || 'Не удалось обработать фото.' });
+            receive(index, {
+              ok: false,
+              error: photo.signal.aborted
+                ? 'Сервер долго не отвечает. Попробуйте ещё раз или введите цифры вручную.'
+                : err.status
+                  ? err.message
+                  : 'Не удалось загрузить фото. Проверьте соединение.',
+            });
+          } finally {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', abort);
           }
         }
       } else if (job[0].example) {
@@ -146,13 +227,12 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
       } else if (meter.display_mode === 'multi_dial') {
         failPending('Для стрелочного счётчика введите показание по фотографии вручную.');
       } else {
-        const { readPhotos } = await import('../lib/readScale');
         if (!signal.aborted)
-          await readPhotos(
+          await readingsApi.readPhotos(
             meter,
             job.map((r) => r.file),
             signal,
-            receive,
+            receive
           );
       }
     }
@@ -166,22 +246,31 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   }, [job, meter?.id]);
 
   function start(next) {
+    session.attempt = null;
     setIndex(0);
     setError('');
     setQueue(next);
     setJob(next.filter((r) => r.pending));
   }
   function confirmReplace() {
-    return !hasDraft({ queue }) || window.confirm('Заменить текущую очередь? Несохранённые правки будут потеряны.');
+    return (
+      !hasDraft({ queue }) || window.confirm('Заменить текущую очередь? Несохранённые правки будут потеряны.')
+    );
   }
   function loadFiles(files) {
-    if (!confirmReplace()) return;
-    start(files.map(emptyReading));
+    const firstUpload = queue.length === 1 && !item.file && !item.example && !item.value;
+    if (!firstUpload && !confirmReplace()) return;
+    const next = files.map(emptyReading);
+    if (firstUpload && next.length) {
+      Object.assign(next[0], { date: item.date, dateChanged: item.dateChanged, comment: item.comment });
+    }
+    start(next);
   }
   function example(mode) {
     start(mode ? [{ ...emptyReading(), example: mode, pending: true }] : [emptyReading()]);
   }
   function removePhoto() {
+    pending.current.delete(item.localId);
     const remaining = queue.filter((_, i) => i !== index);
     setQueue(remaining.length ? remaining : [emptyReading()]);
     setIndex(Math.max(0, Math.min(index, remaining.length - 1)));
@@ -189,10 +278,11 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     if (!remaining.length) setJob([]);
   }
 
+  if (!item) return null;
   if (!meter && meterId) return <UnavailableMeter />;
   if (!meter)
     return (
-      <section className="panel empty space-y-4">
+      <section className="paper empty space-y-4">
         <h1>Съёмка</h1>
         <p>Сначала добавьте счётчик в справочник.</p>
         <Link className="btn primary" to="/meters?add=1">
@@ -204,9 +294,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   const unit = unitForType(meter.meter_type);
   const decimals = meter.decimal_digits;
   const format = (val) => formatRuNumber(val, decimals) + ' ' + unit;
-  const last = readings
-    .filter((r) => r.meter_id === meter.id)
-    .sort(newestFirst)[0];
+  const last = readings.filter((r) => r.meter_id === meter.id).sort(newestFirst)[0];
   const value = Number(item.value.replace(',', '.'));
   const valid =
     /^\d+([.,]\d+)?$/.test(item.value) &&
@@ -214,7 +302,14 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     (item.value.split(/[.,]/)[1]?.length || 0) <= decimals;
   const below = valid && last && value < last.final_value;
   const beforeLast = last && item.date && item.date < readingDay(last.reading_date);
-  const canSave = valid && item.date && !beforeLast && !saving && !item.pending &&
+  const future = item.date && item.date > readingDay();
+  const canSave =
+    valid &&
+    item.date &&
+    !beforeLast &&
+    !future &&
+    !saving &&
+    !item.pending &&
     (!below || (item.allowDecrease && item.comment.trim()));
   const manual = valid && value !== item.recognized_value;
   const reviewing = Boolean(item.file || item.example || item.value);
@@ -226,11 +321,12 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
 
   async function save(e) {
     e.preventDefault();
-    if (!canSave) return;
-    setSaving(true);
+    if (!canSave || session.snapshot().saving) return;
+    session.update({ saving: true, error: '' });
     try {
       const payload = {
         previous_reading_id: last?.id ?? null,
+        expected_scale_version: session.scaleVersion,
         recognition_id: item.recognition_id ?? null,
         meter_id: meter.id,
         reading_date: new Date(item.date + 'T12:00:00Z').toISOString(),
@@ -242,40 +338,42 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         allow_decrease: Boolean(below && item.allowDecrease),
       };
       const signature = JSON.stringify(payload);
-      if (attempt.current?.signature !== signature || attempt.current?.item !== item) {
-        attempt.current = { signature, item, id: isDemo && !crypto.randomUUID
-          ? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
-          : crypto.randomUUID() };
+      if (session.attempt?.signature !== signature || session.attempt?.localId !== item.localId) {
+        session.attempt = { signature, localId: item.localId, id: requestId() };
       }
-      const result = await readingsApi.create({ ...payload, request_id: attempt.current.id });
-      attempt.current = null;
-      if (result.anomalies?.length) toast.warning('Сохранено. ' + result.anomalies[0].message);
-      else toast.success('Показание сохранено');
-      if (queue.length === 1) {
-        draft.current = null;
-        navigate('/history?meterId=' + meter.id, { replace: true });
-      } else {
-        const nextIndex = Math.min(index, queue.length - 2);
-
-        setIndex(nextIndex);
-        setQueue((prev) => prev.filter((_, i) => i !== index));
-        window.scrollTo(0, 0);
-      }
+      const result = await readingsApi.create({ ...payload, request_id: session.attempt.id });
+      session.attempt = null;
+      const active = draft.current === session && session.open;
+      session.confirm(item.localId);
+      if (!session.queue.length && draft.current === session) draft.current = null;
+      if (active) {
+        if (result.anomalies?.length) toast.warning('Сохранено. ' + result.anomalies[0].message);
+        else toast.success('Показание сохранено');
+        if (!session.queue.length) navigate('/history?meterId=' + meter.id, { replace: true });
+        else window.scrollTo(0, 0);
+      } else if (draft.current === session) toast.success('Показание сохранено');
       try {
         await onDataChanged();
       } catch {
         toast.error('Показание сохранено. Не удалось обновить историю.', {
-          action: { label: 'Обновить', onClick: () => onDataChanged().catch(() => toast.error('История недоступна')) },
+          action: {
+            label: 'Обновить',
+            onClick: () => onDataChanged().catch(() => toast.error('История недоступна')),
+          },
         });
       }
     } catch (e) {
-      if (e.code === 'stale_previous') {
+      if (e.code === 'stale_previous' || e.code === 'scale_changed') {
         update({ allowDecrease: false });
         await onDataChanged().catch(() => {});
       }
-      setError(e.message);
+      setError(
+        e.status || isDemo
+          ? e.message
+          : 'Не удалось сохранить показание. Проверьте соединение и повторите попытку.'
+      );
     } finally {
-      setSaving(false);
+      session.update({ saving: false });
     }
   }
   const compactStatus = queue.length === 1 && (item.pending || item.ok);
@@ -289,7 +387,8 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
       ) : item.ok ? (
         <>
           <Check size={18} />
-          {item.example ? 'Пример' : 'Распознано'}{item.confidence != null && ' · уверенность ' + Math.round(item.confidence * 100) + '%'}
+          {item.example ? 'Пример' : 'Распознано'}
+          {item.confidence != null && ' · уверенность ' + formatConfidence(item.confidence)}
         </>
       ) : (
         <span className="notice">{item.error || 'Введите цифры вручную или переснимите счётчик.'}</span>
@@ -300,23 +399,25 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     <div className="scan-page">
       <div className="page-title">
         <h1>Снять показания</h1>
-        {isDemo && <label className="demo-mode">
-          <ScanLine size={17} /> {item.example ? 'Демо' : 'Пример'} <ChevronDown size={15} />
-          <select
-            aria-label="Сценарий демо"
-            value={item.example || ''}
-            disabled={saving}
-            onChange={(e) => confirmReplace() && example(e.target.value)}
-          >
-            <option value="">{item.example ? 'Закрыть пример' : 'Выберите пример'}</option>
-            <option value="ok">Распознано</option>
-            <option value="unrecognized">Не распознано</option>
-            <option value="decrease">Ниже прошлого</option>
-          </select>
-        </label>}
+        {isDemo && (
+          <label className="demo-mode">
+            <ScanLine size={17} /> {item.example ? 'Демо' : 'Пример'} <ChevronDown size={15} />
+            <select
+              aria-label="Сценарий демо"
+              value={item.example || ''}
+              disabled={saving}
+              onChange={(e) => confirmReplace() && example(e.target.value)}
+            >
+              <option value="">{item.example ? 'Закрыть пример' : 'Выберите пример'}</option>
+              <option value="ok">Распознано</option>
+              <option value="unrecognized">Не распознано</option>
+              <option value="decrease">Ниже прошлого</option>
+            </select>
+          </label>
+        )}
       </div>
 
-      <form className="scanner" onSubmit={save}>
+      <form className="scanner paper" onSubmit={save}>
         <div className="meter-switch">
           <ResourceIcon type={meter.meter_type} />
           <div>
@@ -333,7 +434,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
             disabled={saving}
             onChange={(e) => {
               if (!confirmReplace()) return;
-              draft.current = item.file ? { files: queue.map(row => row.file) } : null;
+              draft.current = item.file ? { files: queue.map((row) => row.file) } : null;
               navigate('/scan?meterId=' + e.target.value, { replace: true });
             }}
           >
@@ -345,144 +446,154 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
           </select>
         </div>
         <div className="scan-body">
-          {hasImage && (
-            <div className="photo-area">
-              <div className="scan-line">
-                {compactStatus ? (
-                  status
-                ) : (
-                  <div className="queue">
-                    {queue.length > 1 ? (
-                      queue.map((r, i) => (
-                        <button
-                          type="button"
-                          key={i}
-                          title={r.file.name}
-                          aria-pressed={i === index}
-                          disabled={saving}
-                          onClick={() => {
-                            setIndex(i);
-                            setError('');
-                          }}
-                        >
-                          Фото {i + 1}
-                        </button>
-                      ))
-                    ) : (
-                      <span>{item.example ? 'Демонстрационный пример' : 'Снимок'}</span>
-                    )}
-                  </div>
+          <div className="capture-side">
+            {hasImage ? (
+              <div className="photo-area">
+                <div className="scan-line">
+                  {compactStatus ? (
+                    status
+                  ) : (
+                    <div className="queue">
+                      {queue.length > 1 ? (
+                        queue.map((r, i) => (
+                          <button
+                            type="button"
+                            key={r.localId}
+                            title={r.file.name}
+                            aria-pressed={i === index}
+                            disabled={saving}
+                            onClick={() => {
+                              setIndex(i);
+                              setError('');
+                            }}
+                          >
+                            Фото {i + 1}
+                          </button>
+                        ))
+                      ) : (
+                        <span>{item.example ? 'Демонстрационный пример' : 'Снимок'}</span>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="Убрать снимок"
+                    className="remove-photo"
+                    disabled={saving}
+                    onClick={removePhoto}
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                {(!item.file || item.file.size <= 15 * 1024 * 1024) && (
+                  <MeterVisual key={item.localId} item={item} meter={meter} />
                 )}
-                <button
-                  type="button"
-                  aria-label="Убрать снимок"
-                  className="remove-photo"
-                  disabled={saving}
-                  onClick={removePhoto}
-                >
-                  <X size={18} />
-                </button>
+                {!compactStatus && status}
+                {!isDemo && !item.pending && !item.recognition_id && (
+                  <small className="mt-1">При ручном вводе этот снимок не сохранится.</small>
+                )}
               </div>
-              {(!item.file || item.file.size <= 15 * 1024 * 1024) && <MeterVisual item={item} meter={meter} />}
-              {!compactStatus && status}
-            </div>
-          )}
-          <ReadingField
-            item={item}
-            meter={meter}
-            disabled={saving || item.pending}
-            onChange={(value) => update({ value, allowDecrease: false })}
-          />
-          <div className="prior">
-            <Link to={'/history?meterId=' + meter.id}>
-              <History size={17} />
-              {last ? formatRuDate(last.reading_date) : 'История'}
-            </Link>
-            <span>{last ? format(last.final_value) : 'Первое показание'}</span>
-            {last && valid && !below && <strong>+{format(value - last.final_value)}</strong>}
+            ) : (
+              <ScaleGuide meter={meter} />
+            )}
+            <CameraCapture
+              autoStart={params.has('camera')}
+              onFilesSelected={loadFiles}
+              hasImage={hasImage}
+              secondary={reviewing}
+              disabled={saving}
+              meter={meter}
+            />
+            <small className="photo-formats">JPEG, PNG, WebP или BMP · до 15 МиБ на фото</small>
           </div>
-          {beforeLast && <p className="notice" role="alert">Дата не может быть раньше последнего замера.</p>}
-          {below && (
-            <div className="notice">
-              <span className="flex gap-2">
-                <AlertCircle size={18} />
-                Показание меньше предыдущего. Проверьте цифры и номер прибора.
-              </span>
-              <label className="flex gap-2 items-center mt-3">
+          <div className="entry-side">
+            <ReadingField
+              item={item}
+              meter={meter}
+              disabled={saving || item.pending}
+              onChange={(value) => update({ value, allowDecrease: false })}
+            />
+            <div className="prior">
+              <Link to={'/history?meterId=' + meter.id}>
+                <History size={17} />
+                {last ? formatRuDate(last.reading_date) : 'История'}
+              </Link>
+              <span>{last ? format(last.final_value) : 'Первое показание'}</span>
+              {last && valid && !below && <strong>+{format(value - last.final_value)}</strong>}
+            </div>
+            {future && <p className="notice" role="alert">Дата снятия не может быть позже сегодняшней.</p>}
+            {beforeLast && (
+              <p className="notice" role="alert">
+                Дата не может быть раньше последнего замера.
+              </p>
+            )}
+            {below && (
+              <div className="notice decrease-notice" role="alert">
+                <span className="flex gap-2">
+                  <AlertCircle size={18} />
+                  Показание меньше предыдущего. Проверьте цифры и номер прибора.
+                </span>
+                <label className="flex gap-2 items-center mt-3">
+                  <input
+                    type="checkbox"
+                    required
+                    disabled={saving}
+                    checked={item.allowDecrease}
+                    onChange={(e) => update({ allowDecrease: e.target.checked })}
+                  />
+                  Подтверждаю сброс шкалы. Укажу причину в комментарии.
+                </label>
+              </div>
+            )}
+            <div className="reading-details">
+              <div>
+                <label htmlFor="reading-date">Дата снятия</label>
+                <div className="local-date">
+                  <input
+                    id="reading-date"
+                    disabled={saving}
+                    type="date"
+                    lang="ru"
+                    required
+                    min={last ? readingDay(last.reading_date) : '0001-01-01'}
+                    max={readingDay()}
+                    className="ui-input"
+                    value={item.date}
+                    onChange={(e) => update({ date: e.target.value, dateChanged: true })}
+                  />
+                  {item.date && (
+                    <span className="ui-input" aria-hidden="true">
+                      {item.date.split('-').reverse().join('.')}
+                      <CalendarDays size={16} />
+                    </span>
+                  )}
+                </div>
+              </div>
+              <label>
+                Комментарий
                 <input
-                  type="checkbox"
-                  required
+                  id="reading-comment"
                   disabled={saving}
-                  checked={item.allowDecrease}
-                  onChange={(e) => update({ allowDecrease: e.target.checked })}
+                  maxLength={500}
+                  required={Boolean(below)}
+                  className="ui-input"
+                  value={item.comment}
+                  placeholder={below ? 'Причина сброса' : 'Необязательно'}
+                  onChange={(e) => update({ comment: e.target.value })}
                 />
-                Подтверждаю сброс шкалы. Укажу причину в комментарии.
               </label>
             </div>
-          )}
-          <CameraCapture
-            autoStart={params.has('camera')}
-            onFilesSelected={loadFiles}
-            hasImage={hasImage}
-            secondary={reviewing}
-            disabled={saving}
-            meter={meter}
-          />
-          {reviewing && !item.pending && (
-            <>
-              <details className="reading-options" open={below || undefined}>
-                <summary>
-                  <CalendarDays size={17} />
-                  {item.date ? formatRuDate(item.date + 'T12:00:00Z') : 'Выберите дату'}
-                  <MessageSquare size={16} /> <span>{item.comment.trim() || 'Комментарий'}</span>
-                  <ChevronDown size={17} />
-                </summary>
-                <div className="reading-details">
-                  <label>
-                    Дата снятия
-                    <input
-                      id="reading-date"
-                      disabled={saving}
-                      type="date"
-                      required
-                      onInvalid={(e) => {
-                        e.target.closest('details').open = true;
-                      }}
-                      className="ui-input"
-                      value={item.date}
-                      onChange={(e) => update({ date: e.target.value })}
-                    />
-                  </label>
-                  <label>
-                    Комментарий
-                    <input
-                      id="reading-comment"
-                      disabled={saving}
-                      maxLength={500}
-                      required={Boolean(below)}
-                      className="ui-input"
-                      value={item.comment}
-                      placeholder={below ? 'Причина сброса' : 'Необязательно'}
-                      onChange={(e) => update({ comment: e.target.value })}
-                    />
-                  </label>
-                </div>
-              </details>
-              {error && (
-                <div role="alert" className="notice">
-                  {error}
-                </div>
-              )}
-              <Button type="submit" variant="primary" size="lg" disabled={!canSave}>
-                <Check size={19} />
-                {saving
-                  ? 'Сохраняем…'
-                  : queue.length > 1
-                    ? 'Сохранить и продолжить'
-                    : 'Сохранить показание'}
-              </Button>
-            </>
-          )}
+
+            {error && (
+              <div role="alert" className="notice">
+                {error}
+              </div>
+            )}
+            <Button type="submit" variant="primary" size="lg" disabled={!canSave}>
+              <Check size={19} />
+              {saving ? 'Сохраняем…' : queue.length > 1 ? 'Сохранить и продолжить' : 'Сохранить показание'}
+            </Button>
+          </div>
         </div>
       </form>
     </div>

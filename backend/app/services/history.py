@@ -4,13 +4,14 @@ from itertools import groupby
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models import Anomaly, Reading
+from app.dates import moscow_day
+from app.models import READING_ORDER, Anomaly, Reading
 from app.services.anomalies import analyze
 from app.services.notifications import notify_anomaly
 
 
 def evaluate(rows, settings):
-    inputs = [{"id": row.id, "reading_date": row.reading_date.date(), "final_value": row.final_value,
+    inputs = [{"id": row.id, "reading_date": moscow_day(row.reading_date), "final_value": row.final_value,
                "allow_decrease": row.allow_decrease} for row in rows]
     rules = {key: getattr(settings, key) for key in
              ("max_growth_percent", "min_interval_days", "max_interval_days")}
@@ -40,7 +41,7 @@ def apply_result(db, reading, result, *, notify=False):
 
 def recalculate(db, settings):
     query = (select(Reading).options(selectinload(Reading.anomalies))
-             .order_by(Reading.meter_id, Reading.reading_date, Reading.id))
+             .order_by(Reading.meter_id, *READING_ORDER))
     for _, group in groupby(db.scalars(query), key=lambda row: row.meter_id):
         rows = list(group)
         for reading, result in zip(rows, evaluate(rows, settings), strict=True):

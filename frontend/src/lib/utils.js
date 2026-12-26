@@ -15,6 +15,11 @@ export function formatRuNumber(value, decimals = 3) {
   });
 }
 
+export function formatConfidence(score) {
+  // Не округляем оценку распознавания до гарантированных ста процентов.
+  return score > 0.99 && score < 1 ? 'выше 99%' : Math.round(score * 100) + '%';
+}
+
 export function formatRuDate(isoString) {
   if (!isoString) return '—';
   const d = new Date(isoString);
@@ -42,7 +47,7 @@ export function newestFirst(a, b) {
 }
 
 export function hasDraft(draft) {
-  return !!(draft?.files?.length || draft?.queue?.some(row => row.file || row.value || row.comment));
+  return !!(draft?.files?.length || draft?.queue?.some(row => row.file || row.value || row.comment || row.dateChanged));
 }
 
 export function unitForType(meterType) {

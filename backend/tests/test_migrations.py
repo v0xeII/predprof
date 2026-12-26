@@ -51,6 +51,18 @@ def test_legacy_conflict_rolls_back(legacy):
         assert conn.exec_driver_sql("SELECT final_value FROM readings WHERE id=2").scalar_one() == 157.8271
 
 
+def test_legacy_same_day_order_keeps_source_times(legacy):
+    with legacy.begin() as conn:
+        sql = conn.exec_driver_sql
+        sql("BEGIN IMMEDIATE")
+        sql("UPDATE readings SET reading_date='2026-01-02 18:00:00' WHERE id=1")
+        sql("UPDATE readings SET reading_date='2026-01-01 21:00:00' WHERE id=2")
+        migrate(conn)
+        assert sql("SELECT reading_date FROM readings ORDER BY id").scalars().all() == [
+            "2026-01-02 18:00:00", "2026-01-01 21:00:00",
+        ]
+
+
 def test_generated_admin_password(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.delenv("ADMIN_PASSWORD")

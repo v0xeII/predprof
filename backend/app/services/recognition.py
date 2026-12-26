@@ -1,4 +1,4 @@
-"""Чтение барабанной шкалы. Входом служит один кадр без EXIF."""
+"""Чтение барабанной и стрелочной шкалы по одному кадру без EXIF."""
 import re
 from dataclasses import dataclass
 from decimal import Decimal
@@ -6,6 +6,8 @@ from functools import lru_cache
 
 import cv2
 import numpy as np
+
+from app.services.dials import UnclearDial, read_dials
 
 
 MIN_CONFIDENCE = 0.90
@@ -141,7 +143,11 @@ def _verify(engine, region, text, score, scale):
 
 def recognize(image, scale: Scale) -> Result:
     if scale.display_mode == "multi_dial":
-        return Result(error="Для стрелочного счётчика введите показание по фотографии вручную.")
+        try:
+            digits, score = read_dials(image, scale.scale_digits + scale.decimal_digits)
+        except UnclearDial as error:
+            return Result(error=str(error))
+        return Result(parse_digits(digits, scale), digits, score)
     engine = _engine()
     output = engine(image, use_det=True, use_cls=False)
     candidates = []

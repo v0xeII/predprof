@@ -1,13 +1,16 @@
+import csv
 from concurrent.futures import ThreadPoolExecutor
-from io import BytesIO
+from datetime import datetime, timezone
+from io import BytesIO, StringIO
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
-from app.database import init_db
+from app.database import SessionLocal, init_db
 from app.main import app
+from app.models import Reading
 from app.services import history
 
 
@@ -138,6 +141,86 @@ def test_input_validation(client, meter):
     assert client.get("/api/readings").json() == []
 
 
+def test_stale_manual_scale_and_replay(client, admin, meter):
+    path = f"/api/meters/{meter['id']}"
+    assert meter["scale_version"] == 1
+    old = payload(meter, 1.251, expected_scale_version=1)
+    assert admin.patch(path, json={"location": "Квартира 3"}).json()["scale_version"] == 1
+    changed = admin.patch(path, json={"meter_type": "electricity", "serial_number": "000765"})
+    assert changed.json()["scale_version"] == 2
+    assert_error(client.post("/api/readings", json=old), 409, "scale_changed")
+    assert client.get("/api/readings").json() == []
+    for bad in (0, True, "2"):
+        assert_error(client.post("/api/readings", json=old | {"expected_scale_version": bad}),
+                     422, "validation_error")
+    current = old | {"expected_scale_version": 2}
+    assert client.post("/api/readings", json=current).status_code == 201
+    assert_error(client.post("/api/readings", json=old), 409, "request_conflict")
+    assert client.post("/api/readings", json=current).status_code == 200
+    assert len(client.get("/api/readings").json()) == 1
+
+
+def test_moscow_calendar_day_at_midnight(client, meter, monkeypatch):
+    now = datetime(2025, 12, 31, 20, 59, 59, tzinfo=timezone.utc)
+    monkeypatch.setattr("app.readings.utcnow", lambda: now)
+    data = payload(meter, date="2026-01-01")
+    rejected = client.post("/api/readings", json=data)
+    assert_error(rejected, 422, "validation_error")
+    assert rejected.json()["error"]["fields"]["reading_date"]
+    now = datetime(2025, 12, 31, 21, 0, tzinfo=timezone.utc)
+    assert client.post("/api/readings", json=data).status_code == 201
+    assert len(client.get("/api/readings").json()) == 1
+
+
+@pytest.mark.parametrize("stamp", ["0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-12:00"])
+def test_unrepresentable_utc_is_a_date_error(client, meter, stamp):
+    bad = payload(meter) | {"reading_date": stamp}
+    assert_error(client.post("/api/readings", json=bad), 422, "validation_error")
+
+
+def test_same_day_order_for_legacy_times(client, meter, admin):
+    first = save(client, meter, 100.001)
+    with SessionLocal.begin() as db:
+        db.get(Reading, first["id"]).reading_date = datetime(2026, 1, 1, 18)
+    second = save(client, meter, 111.001, first["id"])
+    assert client.get("/api/meters").json()[0]["latest_reading_id"] == second["id"]
+    for path in ("/api/readings", f"/api/meters/{meter['id']}/readings"):
+        recent, old = client.get(path).json()
+        assert recent["id"] == second["id"] and old["reading_date"] == "2026-01-01T18:00:00Z"
+    third = save(client, meter, 125.001, second["id"], "2026-02-01")
+    assert third["consumption_delta"] == 14
+    rules = dict(max_growth_percent=60, min_interval_days=20, max_interval_days=35)
+    assert admin.put("/api/admin/settings/anomalies", json=rules).status_code == 200
+    rows = admin.get("/api/admin/reports/summary").json()["rows"]
+    assert [r["consumption_delta"] for r in rows] == [14, 11, None]
+    assert rows[-1]["reading_date"] == "2026-01-01T18:00:00Z"
+
+
+@pytest.mark.parametrize(("stamp", "day", "interval"), [
+    (datetime(2026, 1, 1, 20, 59, 59, 999999), "2026-01-01", 1),
+    (datetime(2026, 1, 1, 21), "2026-01-02", 0),
+])
+def test_legacy_moscow_day_in_history_and_export(client, meter, admin, stamp, day, interval):
+    first = save(client, meter, 100)
+    with SessionLocal.begin() as db:
+        db.get(Reading, first["id"]).reading_date = stamp
+    if not interval:
+        bad = payload(meter, 101, first["id"], "2026-01-01")
+        assert_error(client.post("/api/readings", json=bad), 409, "date_before_latest")
+    second = save(client, meter, 105, first["id"], "2026-01-02")
+    assert second["anomalies"][0]["details"]["interval_days"] == interval
+    summary = "/api/admin/reports/summary"
+    rows = admin.get(summary).json()["rows"]
+    assert rows[-1]["reading_date"] == stamp.isoformat() + "Z"
+    book = load_workbook(BytesIO(admin.get(summary + "/export?format=xlsx").content))
+    assert book.active["A3"].value == day
+    book.close()
+    csv_text = client.get(f"/api/meters/{meter['id']}/export?format=csv").content.decode("utf-8-sig")
+    assert list(csv.reader(StringIO(csv_text), delimiter=";"))[-1][0] == day
+    with SessionLocal() as db:
+        assert db.get(Reading, first["id"]).reading_date == stamp
+
+
 def test_concurrent_writes_and_retry(client, meter):
     data = [payload(meter, 13.123), payload(meter, 20)]
     with ThreadPoolExecutor(2) as pool:
@@ -196,6 +279,31 @@ def test_recompute(client, admin, meter):
     assert all(n["is_read"] for n in client.get("/api/notifications").json())
 
 
+def test_inbox_rechecks_permissions_after_demotion(client, admin, meter, account):
+    user_path = f"/api/admin/users/{account['id']}"
+    assert admin.patch(user_path, json={"role": "admin"}).status_code == 200
+    own = save(client, meter, 5)
+    save(client, meter, 7, own["id"])
+    other = admin.post("/api/meters", json={
+        "serial_number": "000456", "location": "Дом 2", "meter_type": "water",
+    }).json()
+    initial = save(admin, other, 11)
+    save(admin, other, 13, initial["id"])
+    url = "/api/notifications"
+    notices = client.get(url).json()
+    assert {n["meter_id"] for n in notices} == {meter["id"], other["id"]}
+    hidden = next(n["id"] for n in notices if n["meter_id"] == other["id"])
+
+    assert admin.patch(user_path, json={"role": "user"}).status_code == 200
+    assert [n["meter_id"] for n in client.get(url).json()] == [meter["id"]]
+    assert_error(client.post(f"{url}/{hidden}/read"), 404, "not_found")
+    assert client.post(url + "/read-all").json()["ok"]
+    assert admin.patch(user_path, json={"role": "admin"}).status_code == 200
+    assert {n["meter_id"]: n["is_read"] for n in client.get(url).json()} == {
+        meter["id"]: True, other["id"]: False,
+    }
+
+
 def test_archived_downloads(client, admin, meter):
     save(client, meter, 0)
     assert client.delete("/api/meters/1").json()["archived"]
@@ -219,3 +327,24 @@ def test_scale_precision(client, meter):
     save(client, meter, 9999999999.9999, 1)
     latest = client.get("/api/readings").json()[0]
     assert latest["final_value"] == 9999999999.9999 and latest["consumption_delta"] == 0.0001
+
+
+def test_xlsx_replaces_only_forbidden_xml_characters(client, admin, meter):
+    path = f"/api/meters/{meter['id']}"
+    location = "Корпус\ufffe2"
+    comment = "Подвал\vСекция 2\nСнято\tв 14:00"
+    assert client.patch(path, json={"location": location}).status_code == 200
+    save(client, meter, 0, manual_comment=comment)
+    assert client.delete(path).json()["archived"]
+    summary = "/api/admin/reports/summary"
+    for viewer, url in ((client, path), (admin, summary)):
+        file = viewer.get(url + "/export?format=xlsx")
+        assert file.status_code == 200
+        book = load_workbook(BytesIO(file.content))
+        assert book.active["D2"].value == "Корпус 2"
+        assert book.active["K2"].value == "Подвал Секция 2\nСнято\tв 14:00"
+        book.close()
+        csv = viewer.get(url + "/export?format=csv").content.decode("utf-8-sig")
+        assert location in csv and comment in csv
+    row, = admin.get(summary).json()["rows"]
+    assert row["location"] == location and row["manual_comment"] == comment

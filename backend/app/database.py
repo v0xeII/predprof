@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app import config
+from app.dates import sqlite_moscow_day
 
 
 class Base(DeclarativeBase):
@@ -22,6 +23,7 @@ def _create_engine(url: str):
     if url.startswith("sqlite"):
         @event.listens_for(eng, "connect")
         def _set_sqlite_pragma(dbapi_connection, _connection_record):
+            dbapi_connection.create_function("moscow_day", 1, sqlite_moscow_day, deterministic=True)
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute("PRAGMA journal_mode=WAL")

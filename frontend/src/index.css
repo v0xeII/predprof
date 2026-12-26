@@ -1,52 +1,68 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source('./');
 @import '@fontsource-variable/onest';
 @import './workspace.css';
 @import './scan.css';
+@import './round.css';
+@import './login.css';
+@import './history.css';
 
 @theme static {
   --font-sans: 'Onest Variable', system-ui, sans-serif;
   --color-surface: #fff;
-  --color-subtle: #eceef1;
-  --color-soft: #424c5c;
-  --color-muted: #596475;
-  --color-ink: #1a2230;
-  --color-canvas: #edeff2;
-  --color-border: #d8dce2;
-  --color-line: #c6cbd3;
-  --color-accent: #1f5bf0;
-  --color-action: #1f5bf0;
-  --color-highlight: #e5eeff;
-  --color-negative: #b32030;
-  --color-negativebg: #fff1f1;
-  --color-positive: #087752;
-  --color-positivebg: #e6f8f0;
-  --color-warn: #a34a08;
-  --color-warnbg: #ffead6;
-  --color-chart: #2865f6;
-  --color-track: #dfe3e9;
+  --color-subtle: #f3f6f5;
+  --color-soft: #41534e;
+  --color-muted: #5b6d68;
+  --color-ink: #172e28;
+  --color-canvas: #f4f7f6;
+  --color-border: #dee6e2;
+  --color-line: #cdd9d4;
+  --color-accent: #046b56;
+  --color-action: #07745c;
+  --color-action-hover: #035c48;
+  --color-highlight: #e0f3eb;
+  --color-negative: #b13735;
+  --color-negativebg: #fff0ef;
+  --color-positive: #056b50;
+  --color-positivebg: #e3f6ed;
+  --color-warn: #914705;
+  --color-warnbg: #fff0d9;
+  --color-chart: #15876b;
+  --color-track: #c4d6cf;
+  --color-water: #236fc1;
+  --color-waterbg: #e7f2fe;
+  --color-electric: #b26804;
+  --color-electricbg: #fff1d2;
+  --color-sky: #d9f0e6;
+  --color-sky-ink: #103f34;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  background: var(--color-canvas);
-  --color-surface: #171d28;
-  --color-subtle: #202836;
-  --color-soft: #bdc8db;
-  --color-muted: #a4b2c9;
-  --color-ink: #f0f4fc;
-  --color-canvas: #0f131c;
-  --color-border: #2b3547;
-  --color-line: #404e63;
-  --color-accent: #8ab2ff;
-  --color-action: #2761e8;
-  --color-highlight: #253756;
-  --color-negative: #ff949e;
-  --color-negativebg: #401f2c;
-  --color-positive: #61d8af;
-  --color-positivebg: #173831;
-  --color-warn: #ffb46f;
-  --color-warnbg: #422f20;
-  --color-chart: #6094ff;
-  --color-track: #465064;
+  --color-surface: #182622;
+  --color-subtle: #21332d;
+  --color-soft: #cedbd5;
+  --color-muted: #a4bbb1;
+  --color-ink: #f1f7f4;
+  --color-canvas: #101b18;
+  --color-border: #2e433b;
+  --color-line: #475f55;
+  --color-accent: #7de1bd;
+  --color-action: #0c775e;
+  --color-action-hover: #06614b;
+  --color-highlight: #21483d;
+  --color-negative: #ff9f96;
+  --color-negativebg: #462825;
+  --color-positive: #76ddba;
+  --color-positivebg: #163f32;
+  --color-warn: #ffbf7f;
+  --color-warnbg: #483520;
+  --color-chart: #51c7a2;
+  --color-track: #506961;
+  --color-water: #93c9ff;
+  --color-waterbg: #1c3b4e;
+  --color-electric: #ffcb71;
+  --color-electricbg: #41351f;
+  --color-sky: #1c4037;
+  --color-sky-ink: #e1f7ef;
 }
 .theme-toggle {
   width: 44px;
@@ -59,14 +75,6 @@
 .bell:hover {
   color: var(--color-accent);
   background: var(--color-highlight);
-}
-.login > .theme-toggle {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-}
-.login {
-  padding-top: 64px;
 }
 @media (min-width: 821px) and (max-width: 1130px) {
   .identity {
@@ -96,19 +104,10 @@
     gap: 8px;
   }
 }
-:root[data-theme='dark'] ::selection {
-  background: #284e80;
-}
-:root[data-theme='dark'] .link:hover {
-  color: #b8d5ff;
-}
-:root[data-theme='dark'] .secondary:hover,
-:root[data-theme='dark'] .ghost:hover {
-  color: var(--color-accent);
-}
 @layer base {
   html {
-    background: var(--color-surface);
+    background: var(--color-canvas);
+    scroll-padding-block: 92px 96px;
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: 16px;
@@ -170,7 +169,7 @@
   label:has(input[type="file"]:focus-visible),
   :focus-visible,
   label.btn:focus-within {
-    outline: 3px solid #337bfc;
+    outline: 3px solid var(--color-accent);
     outline-offset: 3px;
   }
   svg.lucide {
@@ -178,7 +177,7 @@
     flex-shrink: 0;
   }
   ::selection {
-    background: #ccdefe;
+    background: var(--color-highlight);
   }
   @media (max-width: 820px) {
     button,
@@ -212,9 +211,9 @@
     font-weight: 550;
   }
   .btn {
-    border-radius: 11px;
-    height: 42px;
-    padding: 0 16px;
+    border-radius: 10px;
+    height: 44px;
+    padding: 0 17px;
     border: 1px solid transparent;
     font-size: 14px;
     position: relative;
@@ -235,16 +234,18 @@
     color: white;
     background: var(--color-action);
   }
-  .primary:hover {
-    background: #1048d3;
+  .primary:hover:not(:disabled) {
+    background: var(--color-action-hover);
   }
   .secondary {
-    color: var(--color-accent);
+    color: var(--color-ink);
+    background-color: var(--color-surface);
+    border-color: var(--color-line);
   }
   .secondary:hover,
   .ghost:hover {
     background: var(--color-highlight);
-    color: #124acb;
+    color: var(--color-accent);
   }
   .danger.btn {
     color: var(--color-negative);
@@ -257,14 +258,15 @@
     font-size: 14px;
   }
   .link:hover {
-    color: #113ba8;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .ui-input {
     height: 44px;
     width: 100%;
     min-width: 0;
-    background-color: var(--color-subtle);
-    border: 0;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-line);
     border-radius: 10px;
     padding: 0 12px;
     font-size: 14px;
@@ -272,10 +274,11 @@
     text-overflow: ellipsis;
   }
   .ui-input:hover {
-    background-color: color-mix(in srgb, var(--color-subtle) 80%, var(--color-line));
+    border-color: var(--color-muted);
   }
   .ui-input:focus {
-    outline: 2px solid var(--color-accent);
+    border-color: var(--color-accent);
+    outline: 3px solid var(--color-highlight);
     outline-offset: 0;
   }
   .ui-input::placeholder {
@@ -285,6 +288,13 @@
     font-variant-numeric: tabular-nums;
   }
   .panel {
+    min-width: 0;
+  }
+  .paper {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 18px;
+    box-shadow: 0 2px 3px #162c2303;
     min-width: 0;
   }
   .empty {
@@ -309,22 +319,15 @@
     display: grid;
     place-items: center;
     flex: none;
-    color: var(--color-chart);
-    width: 24px;
-    height: 24px;
-  }
-  .avatar {
-    display: grid;
-    place-items: center;
-    flex: none;
-    background: var(--color-highlight);
-    color: var(--color-chart);
-    width: 42px;
-    height: 42px;
-    border-radius: 14px;
+    color: var(--color-water);
+    background: var(--color-waterbg);
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
   }
   .resource.electricity {
-    color: #dc8500;
+    color: var(--color-electric);
+    background: var(--color-electricbg);
   }
   .badge,
   .status {
@@ -383,11 +386,11 @@
 }
 
 .wrap {
-  width: min(1160px, 92%);
+  width: min(1184px, 92%);
   margin-inline: auto;
 }
 .workspace {
-  padding-block: 36px 64px;
+  padding-block: 32px 64px;
 }
 .top {
   background: var(--color-surface);
@@ -408,7 +411,7 @@
   align-items: center;
 }
 .header-inner {
-  min-height: 76px;
+  min-height: 72px;
   justify-content: space-between;
   gap: 24px;
 }
@@ -445,7 +448,7 @@
   background: var(--color-accent);
 }
 .account {
-  gap: 16px;
+  gap: 8px;
   position: relative;
 }
 .bell {
@@ -466,11 +469,15 @@
   border-radius: 50%;
 }
 .profile {
+  margin-left: 8px;
   text-align: left;
   gap: 10px;
   font-weight: 600;
 }
 .avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
   border-radius: 50%;
   background: var(--color-highlight);
   color: var(--color-accent);
@@ -495,7 +502,7 @@
   max-height: 72dvh;
   overflow: auto;
   background: var(--color-surface);
-  box-shadow: 0 12px 48px #132f6021;
+  box-shadow: 0 12px 48px #18382c24;
   border: 1px solid var(--color-border);
   border-radius: 16px;
   padding: 8px;
@@ -595,6 +602,7 @@
     font-size: 13px;
   }
   .profile {
+    margin-left: 0;
     width: 44px;
     justify-content: center;
   }
@@ -634,7 +642,26 @@
   }
 }
 [data-sonner-toaster],
-[data-sonner-toast],
-[data-sonner-toast] * {
+[data-sonner-toast] {
   pointer-events: none !important;
+}
+[data-sonner-toast] button {
+  pointer-events: auto !important;
+}
+.connection-screen, .connection-alert {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+  color: var(--color-soft);
+}
+.connection-screen {
+  flex-direction: column;
+  min-height: 100svh;
+}
+.connection-alert {
+  margin-bottom: 24px;
 }

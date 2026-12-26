@@ -14,9 +14,10 @@ import {
 } from 'recharts';
 import { Camera, Download } from 'lucide-react';
 import { toast } from 'sonner';
-import { readingsApi, isDemo } from '../api/client';
+import { ReadingPhoto, BillingAction } from '../components/ReadingActions';
+import { readingsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
-import { Badge } from '../components/ui/Badge';
+import { Badge, ResourceIcon } from '../components/ui/Badge';
 import { FlapReadout } from '../components/FlapReadout';
 import { newestFirst, formatRuDate, formatRuNumber, unitForType, displayModeLabel } from '../lib/utils';
 
@@ -78,7 +79,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
     if (chartData.length < 2 || chartData.at(-1).delta == null) return null;
     const prev = chartData[chartData.length - 2].delta;
     if (prev <= 0) return null;
-    return Number((prev * (1 + (settings?.max_growth_percent ?? 50) / 100)).toFixed(2));
+    return prev * (1 + (settings?.max_growth_percent ?? 50) / 100);
   }, [chartData, settings]);
 
   async function handleExport(format) {
@@ -94,20 +95,11 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
     }
   }
 
-  async function handleSendBilling(readingId) {
-    try {
-      const response = await readingsApi.sendToBilling(readingId);
-      await onDataChanged?.();
-      toast.success(isDemo || response?.mode === 'mock' ? 'Тестовая отправка выполнена' : 'Показание передано в биллинг');
-    } catch (err) {
-      toast.error(err.message || 'Ошибка отправки');
-    }
-  }
-
   if (!meter && target !== null) return <UnavailableMeter />;
   if (!meter) {
     return (
-      <div className="py-12 text-center text-[14px] text-muted">
+      <div className="paper py-12 text-center text-[14px] text-muted">
+        <h1 className="text-ink mb-2">История</h1>
         <p className="mb-4">Добавьте прибор, чтобы вести историю показаний.</p>
         <Link className="btn primary" to="/meters?add=1">
           Добавить прибор
@@ -128,10 +120,9 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
           Снять<span className="hidden sm:inline">показания</span>
         </Link>}
       </div>
-      {/* Control bar */}
       <div className="history-filter">
-        <div className="space-y-1.5 flex-1 min-w-0 max-w-xl">
-          <label htmlFor="history-meter-select" className="block text-[13px] font-medium text-soft">
+        <div className="flex-1 min-w-0 max-w-xl">
+          <label htmlFor="history-meter-select" className="sr-only">
             Прибор учёта
           </label>
           <div className="meter-choice">
@@ -165,17 +156,18 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
         </div>
       </div>
 
-      {/* Active readout & consumption chart */}
-      <section className="panel sheet mb-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h2>Расход, {unit}</h2>
-            <p className="mt-0.5 text-[13px] text-muted">
-              <span className="font-mono-num">№ {meter.serial_number}</span> · шкала {meter.scale_digits}+
-              {dec} · {displayModeLabel(meter.display_mode)}
-            </p>
+      <section className="paper meter-plot">
+        <div className="plot-heading">
+          <div className="plot-resource">
+            <ResourceIcon type={meter.meter_type} />
+            <div>
+              <h2>Расход, {unit}</h2>
+              <small>№ {meter.serial_number} · {displayModeLabel(meter.display_mode)} · {meter.scale_digits}+{dec}</small>
+            </div>
           </div>
           {meterReadings[0] && (
+            <div className="latest-digits" aria-label="Последнее показание">
+            <small>На {formatRuDate(meterReadings[0].reading_date)}</small>
             <FlapReadout
               value={meterReadings[0].final_value}
               meterType={meter.meter_type}
@@ -183,6 +175,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
               decimalDigits={dec}
               size="sm"
             />
+            </div>
           )}
         </div>
 
@@ -191,7 +184,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             {meterReadings.length < 2 ? 'Для графика расхода нужно минимум два показания.' : 'После сброса расход появится со следующим замером.'}
           </div>
         ) : (
-          <div className="h-[210px] w-full">
+          <div className="consumption-chart" aria-label="Динамика потребления" role="img">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 20, right: 12, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
@@ -202,6 +195,8 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
                   tickLine={false}
                 />
                 <YAxis
+                  width={72}
+                  tickFormatter={value => value.toLocaleString('ru-RU', { maximumFractionDigits: 6, notation: Math.abs(value) > 99999 ? 'compact' : 'standard' })}
                   tick={{ fill: 'var(--color-muted)', fontSize: 12 }}
                   axisLine={false}
                   tickLine={false}
@@ -223,24 +218,16 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
                   <ReferenceLine
                     y={thresholdValue}
                     ifOverflow="extendDomain"
-                    stroke="#ef7840"
+                    stroke="var(--color-warn)"
                     strokeDasharray="4 4"
                     strokeWidth={1.25}
-                    label={{
-                      value: `Порог +${settings?.max_growth_percent ?? 50}%`,
-                      position: 'insideBottomLeft',
-                      dy: -6,
-                      fill: 'var(--color-negative)',
-                      fontSize: 11,
-                      fontWeight: 500,
-                    }}
                   />
                 )}
-                <Bar dataKey="delta" radius={[8, 8, 0, 0]} maxBarSize={64} isAnimationActive={false}>
+                <Bar dataKey="delta" radius={[7, 7, 0, 0]} maxBarSize={72} isAnimationActive={false}>
                   {chartData.map((entry, index) => (
                     <Cell
                       key={`cell-${index}`}
-                      fill={entry.isSpike ? '#f07836' : entry.isPeriod ? '#D97706' : 'var(--color-chart)'}
+                      fill={entry.isSpike || entry.isPeriod ? '#db842e' : 'var(--color-chart)'}
                     />
                   ))}
                 </Bar>
@@ -248,11 +235,19 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             </ResponsiveContainer>
           </div>
         )}
+        {chartData.some(row => row.delta != null) && (
+          <div className="plot-key">
+            <span><i />Расход</span>
+            {chartData.some(row => row.isSpike || row.isPeriod) && <span><i className="alert" />Аномалия</span>}
+            {thresholdValue != null && <span><i className="limit" />Порог для последнего замера
+              {' '}{thresholdValue.toLocaleString('ru-RU', { maximumFractionDigits: Math.min(dec + 4, 8) })} {unit}
+              {' '}(+{settings?.max_growth_percent ?? 50}%)</span>}
+          </div>
+        )}
       </section>
 
-      {/* Readings history ledger */}
-      <section className="records">
-        <h2 className="section-title">История показаний ({meterReadings.length})</h2>
+      <section className="records paper">
+        <h2 className="section-title">История показаний <span>{meterReadings.length}</span></h2>
 
         <div className="data-wrap">
           <table className="data history-data">
@@ -270,7 +265,10 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
               {meterReadings.map((r) => (
                 <tr key={r.id} className="hover:bg-subtle/70">
                   <td data-label="Дата" className="py-3 pr-4 tabular-nums text-[13px] whitespace-nowrap">
-                    {formatRuDate(r.reading_date)}
+                    <div className="date-with-photo">
+                      {formatRuDate(r.reading_date)}
+                      <ReadingPhoto reading={r} meter={meter} />
+                    </div>
                   </td>
                   <td
                     data-label="Распознано"
@@ -293,7 +291,9 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
                   </td>
                   <td data-label="Статус" className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      {r.is_manual_override && <Badge tone="ultra">Ручная правка</Badge>}
+                      {r.is_manual_override && <Badge tone="ultra">
+                        {r.recognized_value == null ? 'Ручной ввод' : 'Ручная правка'}
+                      </Badge>}
                       {r.anomalies?.map((a, idx) => (
                         <Badge key={idx} tone={a.severity === 'critical' ? 'danger' : 'warning'}>
                           {a.message}
@@ -308,13 +308,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
                     )}
                   </td>
                   <td data-label="Биллинг" className="py-3 pl-4 text-right whitespace-nowrap">
-                    {meter.archived_at && r.billing_status !== 'sent' ? 'Не передано' : r.billing_status === 'sent' ? (
-                      <Badge tone="ok">{isDemo ? 'Тестовая отправка' : 'Передано'}</Badge>
-                    ) : (
-                      <Button variant="secondary" size="sm" onClick={() => handleSendBilling(r.id)}>
-                        Отправить
-                      </Button>
-                    )}
+                    <BillingAction reading={r} meter={meter} onDataChanged={onDataChanged} />
                   </td>
                 </tr>
               ))}

@@ -15,6 +15,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     Index,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -83,7 +84,7 @@ class Meter(Base):
 
     owner: Mapped[User] = relationship("User", back_populates="meters")
     readings: Mapped[list[Reading]] = relationship(
-        "Reading", back_populates="meter", cascade="all, delete-orphan", order_by="Reading.reading_date"
+        "Reading", back_populates="meter", cascade="all, delete-orphan", order_by=lambda: READING_ORDER
     )
     anomalies: Mapped[list[Anomaly]] = relationship(
         "Anomaly", back_populates="meter", cascade="all, delete-orphan"
@@ -131,7 +132,7 @@ class Reading(Base):
     recognition_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     annotated_image_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    billing_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")  # pending|sent|error
+    billing_status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     meter: Mapped[Meter] = relationship("Meter", back_populates="readings")
@@ -146,6 +147,11 @@ class Reading(Base):
     @property
     def image_url(self):
         return f"/api/readings/{self.id}/image" if self.recognition_id else None
+
+
+# Старые записи могут иметь разное время в пределах одного московского дня.
+READING_ORDER = (func.moscow_day(Reading.reading_date), Reading.id)
+NEWEST_FIRST = tuple(column.desc() for column in READING_ORDER)
 
 
 class Anomaly(Base):

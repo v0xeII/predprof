@@ -5,7 +5,7 @@ from sqlalchemy.exc import IntegrityError
 from app import schemas
 from app.dependencies import Current, DB, ObjectId
 from app.errors import ApiError, not_found
-from app.models import Anomaly, Meter, Reading, Recognition, User, utcnow
+from app.models import NEWEST_FIRST, Anomaly, Meter, Reading, Recognition, User, utcnow
 from app.services.storage import discard
 
 router = APIRouter(prefix="/meters", tags=["Приборы"])
@@ -26,7 +26,7 @@ def get_meter(db, user, meter_id, *, writable=False):
 
 def meter_query(user):
     last = (select(Reading.id).where(Reading.meter_id == Meter.id)
-            .order_by(Reading.reading_date.desc(), Reading.id.desc()).limit(1)
+            .order_by(*NEWEST_FIRST).limit(1)
             .correlate(Meter).scalar_subquery())
     count = (select(func.count(Reading.id)).where(Reading.meter_id == Meter.id)
              .correlate(Meter).scalar_subquery())

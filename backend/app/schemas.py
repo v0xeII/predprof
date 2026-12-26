@@ -2,18 +2,15 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-
-def as_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
+from app import config
+from app.dates import as_utc
 
 
 UTCDateTime = Annotated[datetime, AfterValidator(as_utc)]
@@ -97,6 +94,7 @@ class MeterOut(MeterBase):
 
     id: int
     user_id: int
+    scale_version: int = Field(ge=1)
     owner_name: str | None = None
     readings_count: int = 0
     latest_value: float | None = None
@@ -167,6 +165,7 @@ class RecognitionItemResult(BaseModel):
 class ReadingCreate(Input):
     request_id: UUID
     meter_id: int = Field(gt=0, le=2**63 - 1, strict=True)
+    expected_scale_version: int | None = Field(default=None, ge=1, le=2**63 - 1, strict=True)
     previous_reading_id: int | None = Field(gt=0, le=2**63 - 1, strict=True)
     recognition_id: UUID | None = None
     reading_date: AwareDatetime
@@ -184,7 +183,10 @@ class ReadingCreate(Input):
     @field_validator("reading_date")
     @classmethod
     def noon(cls, value):
-        utc = value.astimezone(timezone.utc)
+        try:
+            utc = as_utc(value)
+        except OverflowError as exc:
+            raise ValueError("Дата выходит за допустимые границы UTC") from exc
         if (utc.hour, utc.minute, utc.second, utc.microsecond) != (12, 0, 0, 0):
             raise ValueError("Передайте дату съёма с временем 12:00 UTC")
         return utc
@@ -207,6 +209,7 @@ class ReadingOut(BaseModel):
     image_url: str | None = None
     allow_decrease: bool
     billing_status: str
+    billing_mode: Literal["mock", "external"] = Field(default_factory=config.billing_mode)
     created_at: UTCDateTime
     anomalies: list[AnomalyOut] = Field(default_factory=list)
 
@@ -246,6 +249,8 @@ class ReportRow(BaseModel):
     location: str
     meter_type: str
     owner_name: str
+    decimal_digits: int
+    unit: str
     recognized_value: float | None
     final_value: float
     consumption_delta: float | None

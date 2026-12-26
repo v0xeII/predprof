@@ -1,12 +1,22 @@
 import { download } from '../lib/export';
 
+export const isDemo = false;
+
 async function request(path, { method = 'GET', body, signal, file } = {}) {
   const json = body != null && !(body instanceof FormData);
-  const response = await fetch('/api' + path, {
-    method, signal, credentials: 'same-origin',
-    headers: json ? { 'Content-Type': 'application/json' } : {},
-    body: json ? JSON.stringify(body) : body,
-  });
+  let response;
+  try {
+    response = await fetch('/api' + path, {
+      method,
+      signal: signal || AbortSignal.timeout?.(file ? 90000 : 30000),
+      credentials: 'same-origin',
+      headers: json ? { 'Content-Type': 'application/json' } : {},
+      body: json ? JSON.stringify(body) : body,
+    });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new Error('Сервер не отвечает. Проверьте соединение и повторите попытку.');
+  }
   if (!response.ok) {
     const { error } = await response.json().catch(() => ({}));
     const failure = Object.assign(new Error(error?.message || 'Запрос не выполнен. Повторите попытку.'), {
@@ -14,6 +24,9 @@ async function request(path, { method = 'GET', body, signal, file } = {}) {
     });
     if ((response.status === 401 && !path.startsWith('/auth/')) || error?.code === 'blocked') {
       window.dispatchEvent(new CustomEvent('session-expired', { detail: failure.message }));
+    }
+    if (response.status === 403 && path.startsWith('/admin/') && error?.code !== 'blocked') {
+      window.dispatchEvent(new Event('access-changed'));
     }
     throw failure;
   }
@@ -56,15 +69,15 @@ export const readingsApi = {
     body.append('file', file);
     return request('/recognitions', {method: 'POST', body, signal});
   },
-  create({request_id, meter_id, recognition_id, previous_reading_id, reading_date,
+  create({request_id, meter_id, expected_scale_version, recognition_id, previous_reading_id, reading_date,
     final_value, manual_comment, allow_decrease}) {
     return post('/readings', {
-      request_id, meter_id, recognition_id, previous_reading_id, reading_date,
+      request_id, meter_id, expected_scale_version, recognition_id, previous_reading_id, reading_date,
       final_value, manual_comment, allow_decrease,
     });
   },
   exportMeter: (id, format) => request(`/meters/${id}/export?format=${format}`, {file: `meter_${id}.${format}`}),
-  sendToBilling: id => post(`/readings/${id}/billing`),
+  sendToBilling: (id, mode = 'mock') => post(`/readings/${id}/billing?mode=${mode}`),
 };
 
 export const adminApi = {

@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 920 320" fill="none">
+  <title>Городской квартал в утреннем свете</title>
+  <defs>
+    <pattern id="distant" width="13" height="15" patternUnits="userSpaceOnUse">
+      <path d="M4 4h6v7H4z" fill="#518f83" opacity=".22"/>
+    </pattern>
+    <pattern id="glass" width="30" height="29" patternUnits="userSpaceOnUse">
+      <path fill="#fdf9e7" d="M5 0h19v19H5z"/>
+      <path fill="#629b93" d="M6 1h7v16H6zm9 0h8v16h-8z"/>
+      <path fill="#3f7b76" d="M6 1h7v3H6zm9 0h8v3h-8z"/>
+      <path fill="#b5caba" d="M5 19h20v2H5z"/>
+    </pattern>
+    <pattern id="balcony" width="47" height="29" patternUnits="userSpaceOnUse">
+      <path fill="#376f6d" d="M0 0h47v29H0z"/>
+      <path fill="#71a59b" d="M5 3h7v17H5zm9 0h9v17h-9zm11 0h17v17H25z"/>
+      <path fill="#e2ece1" d="M0 16h47v9H0z"/>
+      <path fill="#aec9b6" d="M0 24h47v3H0z"/>
+      <path stroke="#b6d2c3" d="M4 16v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8m4-8v8"/>
+    </pattern>
+    <pattern id="shade" width="25" height="29" patternUnits="userSpaceOnUse">
+      <path fill="#386e69" d="M4 0h15v18H4z"/>
+      <path stroke="#82ad9e" stroke-width="2" d="M13 0v18m-9 0h16"/>
+    </pattern>
+    <pattern id="brick" width="14" height="9" patternUnits="userSpaceOnUse">
+      <path stroke="#a28566" stroke-width=".6" opacity=".38" d="M0 1h14M0 5h14M4 1v4m7 0v5"/>
+    </pattern>
+    <g id="poplar">
+      <path d="M0 0C-22-9-12-47-10-66Q-7-100 0-98C9-104 18-51 16-32Q21-8 0 0" fill="currentColor"/>
+      <path d="M2 17 0-74M0-15l-9-19M1-36l8-21" stroke="#154d48" stroke-width="2"/>
+    </g>
+    <g id="lime">
+      <path d="M-37-22q-5-21 7-25 3-17 18-14 8-20 27-9 17-3 15 15 16 6 14 27 9 23-19 27-20 9-45 0-23-1-17-21" fill="currentColor"/>
+      <path d="M4 23 0-55m1 20-12-11m14 29-19-15-9 1M2-27l17-19m-4 5 1-14M4-10l26-17" stroke="#174c47" stroke-width="2.6"/>
+    </g>
+    <g id="antenna" stroke="#497b74" stroke-width="1.8">
+      <path d="M0 0v-30m-12 9 27-7M-9-26v11m6-13v10m9-14v12"/>
+    </g>
+    <g id="gull" stroke="#3b756c" stroke-width="2.5" stroke-linecap="round">
+      <path d="M0 0q8 0 13 7 4-9 14-10"/>
+    </g>
+    <path id="horizon" d="M29 320v-20h35v-19h16v-29h63v-40h36v-14h44v42h37V140h25v-8h14v8h8v99h31v-47h51v-29h21v-18h38v100h60v-70h30v-38h76v-23h44v90h76v-56h56v6h31V96h56v-8h59v160h44v72z"/>
+    <g id="lantern" stroke="#215850" stroke-width="3">
+      <path d="M0 0v-117q0-13 12-13h16"/>
+      <path d="M20-130h15" stroke-width="6" stroke-linecap="round"/>
+    </g>
+  </defs>
+
+  <circle cx="482" cy="116" r="79" fill="#ffca70"/>
+  <path fill="#fffdf3" d="M64 144q14-12 30-9 5-16 31-15 19-33 47-8 25-2 30 18 36-2 53 14zm260-45q11-11 38-10 13-22 41-11 14-20 39-12 8 3 12 14 29 1 36 11l51 8zm423-28q8-11 32-12 17-23 42-11 38-3 46 14 21-1 35 9z" opacity=".9"/>
+  <path stroke="#fffdf3" stroke-width="4" stroke-linecap="round" d="M104 153h84m132-43h107m413-25h53"/>
+  <g color="#255c56">
+    <use xlink:href="#gull" transform="translate(193 73) scale(.8)"/>
+    <use xlink:href="#gull" transform="translate(231 86) rotate(9)"/>
+    <use xlink:href="#gull" transform="translate(269 62) scale(.66)"/>
+    <use xlink:href="#gull" transform="translate(770 28) rotate(-8) scale(.8)"/>
+  </g>
+  <use xlink:href="#horizon" fill="#acd5c7"/>
+  <use xlink:href="#horizon" fill="url(#distant)"/>
+  <path d="M60 320q9-43 49-39 16-50 47-18 17-42 56-23 13-22 43-16 18-27 56-10 50-37 76-5 41-36 104-2 44-32 84-9 37-41 91 2 32-37 71-15 51-36 94 0 58-38 89-3v138" fill="#81b9a5"/>
+
+  <!-- Затенённый дом и школа за деревьями -->
+  <g transform="translate(712 114)">
+    <path fill="#548e83" d="M0 0h81v210H0z"/>
+    <path fill="#8bbcaf" d="M81 0h87v210H81z"/>
+    <path fill="url(#shade)" d="M14 15h65v180H14zm83 0h56v180H97z"/>
+    <path fill="#53867c" d="M-3-3h174v6H-3zm86-9h47v9H83z"/>
+    <path stroke="#407b73" stroke-width="2" d="M9 10v200m77-198v200"/>
+  </g>
+  <g transform="translate(166 211)">
+    <path fill="#679e91" d="M0 0h46v110H0z"/>
+    <path fill="#fff4d8" d="M46 0h217v110H46z"/>
+    <path fill="url(#glass)" d="M60 5h196v100H60z"/>
+    <path fill="#d79256" d="M48-8h213v8H48zM151 0h26v108h-26z"/>
+    <path fill="#397669" d="M-4-7h53v9H-4z"/>
+    <path stroke="#397669" stroke-width="1.5" d="M10-6v-8h241v7M42-14v7m38-7v7m43-7v7m47-7v7m43-7v7"/>
+  </g>
+
+  <!-- Фасады, балконы, антенны -->
+  <g transform="translate(334 132)">
+    <use xlink:href="#antenna" x="48" y="-13"/>
+    <path fill="#e9b477" d="M0 0h100v192H0z"/>
+    <path fill="url(#brick)" d="M0 0h100v193H0z"/>
+    <path fill="#579387" d="M100 0h63v193h-63z"/>
+    <path fill="url(#balcony)" d="M0 0h47v192H0z"/>
+    <path fill="url(#glass)" d="M59 12h32v175H59z"/>
+    <path fill="url(#shade)" d="M109 11h49v175h-49z"/>
+    <path fill="#507f76" d="M-4-7h170v8H-4zm14-12h63v12H10zm88 4h22v9H98z"/>
+    <path fill="#fff0d6" d="M-4-9h104v7H-4zm14-10h36v11H10z"/>
+    <path fill="#ffdc8a" d="M65 30h8v16h-8zm10 0h7v16h-7z"/>
+  </g>
+  <g transform="translate(548 68)">
+    <use xlink:href="#antenna" x="96" y="-14"/>
+    <path fill="#477b72" d="M12-21h56v20H12zm86 4h67v13H98z"/>
+    <path fill="#a6c8b7" d="M12-21h26v16H12zm86 4h27v13H98z"/>
+    <path fill="#fffae7" d="M0 0h146v260H0z"/>
+    <path fill="#7aab9a" d="M146 0h69v260h-69z"/>
+    <path fill="url(#glass)" d="M0 13h143v246H0z"/>
+    <path fill="url(#balcony)" d="M47 4h47v248H47z"/>
+    <path fill="url(#shade)" d="M158 13h60v239h-60z"/>
+    <path stroke="#527b6f" stroke-width="2" d="M153 8v235m60-235v235"/>
+    <path fill="#2f635e" d="M-3-8h222v9H-3z"/>
+    <path fill="#d9e8d8" d="M-3-8h148v6H-3z"/>
+    <path fill="#f2bc66" d="M6 59h7v16H6zm9 0h8v16h-8zm111 58h7v16h-7zm9 0h8v16h-8zM53 92h15v11H53z"/>
+    <path fill="#378778" d="M51 47q0-8 6-4 2-10 8 0 10-2 7 5zm19 87q-3-8 5-5 4-12 10 0l6 5"/>
+    <path fill="#f8efd0" d="M14 209h31v40H14zm92-3h32v45h-32z"/>
+    <path fill="#245b55" d="M18 212h24v40H18zm93-2h22v42h-22z"/>
+  </g>
+  <g transform="translate(789 175)">
+    <use xlink:href="#antenna" x="72" y="-22"/>
+    <path fill="#e39658" d="M0 0h153v151H0z"/>
+    <path fill="url(#brick)" d="M0 0h153v151H0z"/>
+    <path fill="url(#glass)" d="M10 19h143v144H10z"/>
+    <path fill="#b05f37" d="M-5-7h148v11H-5zm53-12h42v12H48z"/>
+    <path fill="#ffefce" d="M-5-9h148v6H-5zm18 58h126v3H13z"/>
+  </g>
+  <path stroke="#265e56" stroke-width="1.5" d="M269 153q140 78 281 8M457 137q180 85 310 0M767 136q112 45 183-28M767 136q-188 101-439 69" opacity=".8"/>
+  <path stroke="#346459" stroke-width="4" d="M767 110v204m-9-188h20m-20 10h20M269 145v110"/>
+  <use xlink:href="#poplar" transform="translate(212 295) scale(1.05)" color="#549985"/>
+  <use xlink:href="#poplar" transform="translate(242 292) scale(1.35)" color="#2a7263"/>
+  <use xlink:href="#lime" transform="translate(146 313) scale(.86)" color="#659e71"/>
+  <use xlink:href="#lime" transform="translate(193 311) scale(.86)" color="#3f856b"/>
+  <use xlink:href="#lime" transform="translate(333 289)" color="#7ab270"/>
+  <use xlink:href="#lime" transform="translate(387 322) scale(1.1)" color="#3f8661"/>
+  <use xlink:href="#poplar" transform="translate(473 292) scale(1.45)" color="#257062"/>
+  <use xlink:href="#poplar" transform="translate(504 286) scale(1.1)" color="#449070"/>
+  <use xlink:href="#lime" transform="translate(557 287) scale(.94)" color="#276d5b"/>
+  <use xlink:href="#lime" transform="translate(708 287) scale(1.15)" color="#348563"/>
+  <use xlink:href="#poplar" transform="translate(809 300) scale(1.38)" color="#1e6559"/>
+  <use xlink:href="#lime" transform="translate(876 306) scale(1.7)" color="#246554"/>
+  <use xlink:href="#lime" transform="translate(925 285) scale(1.2)" color="#124e45"/>
+  <path d="M32 320q37-23 59-16 23-35 45-1 54-21 65 6 18-46 51-28 25-27 61 10 52-14 93 6 32-26 80-10 31-26 76 1 37-30 70-12 44-18 70 13 27-40 57-17 29-16 67 19 70-30 94-2v31" fill="#1e5c4c"/>
+  <use xlink:href="#lantern" transform="translate(304 320) scale(.75)"/>
+  <use xlink:href="#lantern" transform="translate(650 320) scale(-.84 .84)"/>
+  <path d="M262 320q18-17 49-8 50-30 91 0 31-20 64-7 32-28 68-10 60-10 75 13 17-16 52-10 34-28 63-4 34-24 64 6 36-29 91-11 29-17 55-4v35z" fill="#12463f"/>
+</svg>

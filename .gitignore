@@ -26,6 +26,8 @@ coverage/
 
 # Editor and design workspace
 .impeccable/
+/output/pdf/
+/output/qa/
 .idea/
 .vscode/
 .DS_Store

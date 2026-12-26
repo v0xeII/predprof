@@ -72,6 +72,10 @@ def create_app():
         def icon():
             return FileResponse(dist / "mark.svg")
 
+        @app.get("/quarter.svg", include_in_schema=False)
+        def quarter():
+            return FileResponse(dist / "quarter.svg")
+
         @app.get("/manifest.webmanifest", include_in_schema=False)
         def manifest():
             return FileResponse(dist / "manifest.webmanifest")

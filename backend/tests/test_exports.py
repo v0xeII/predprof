@@ -44,3 +44,44 @@ def test_xlsx(count):
 def test_invalid_format():
     with pytest.raises(ValueError):
         export_history([], "pdf")
+
+
+HEADERS = ["Дата", "Заводской номер", "Ресурс", "Место установки", "Владелец", "Единица",
+           "Распознано", "Показание", "Расход", "Ручной ввод", "Комментарий", "Аномалии", "Биллинг"]
+
+
+def test_columns_and_precision_for_mixed_resources():
+    rows = make_rows(2)
+    rows[0].update(recognized_value=1.2, final_value=0, decimal_digits=4, consumption_delta=0.0007)
+    rows[1].update(meter_type="electricity", unit="кВт·ч", serial_number="000210", decimal_digits=0,
+                   final_value=230, consumption_delta=45, is_manual_override=False, manual_comment=None,
+                   anomalies=[], billing_status="sent")
+    csv_file = export_history(iter(rows), "csv")
+    headings, water, power = csv.reader(StringIO(csv_file.decode("utf-8-sig")), delimiter=";")
+    assert headings == HEADERS
+    assert water[:6] == ["2026-01-01", "000123", "Вода", 'Дом "А"; подъезд 1', "Тестовый пользователь", "м³"]
+    assert water[6:10] == ["1.2000", "0.0000", "0.0007", "Да"]
+    assert water[11:] == ["Скачок / Интервал", "pending"]
+    assert power[1:3] == ["000210", "Электроэнергия"]
+    assert power[5:] == ["кВт·ч", "", "230", "45", "Нет", "", "", "sent"]
+    book = load_workbook(BytesIO(export_history(iter(rows), "xlsx")))
+    sheet = book.active
+    assert sheet.title == "Показания" and sheet.freeze_panes == "A2"
+    assert [cell.value for cell in sheet[1]] == HEADERS
+    assert [cell.value for cell in sheet[2][6:9]] == [1.2, 0, 0.0007]
+    assert all(cell.data_type == "n" and cell.number_format == "0.0000" for cell in sheet[2][6:9])
+    assert sheet["H3"].value == 230 and sheet["H3"].number_format == "0"
+    assert sheet["L2"].value == "Скачок / Интервал" and sheet["M3"].value == "sent"
+    book.close()
+
+
+def test_user_text_never_becomes_a_formula():
+    row, = make_rows(1)
+    row.update(serial_number=" +123", location="-1", owner_name="@test", manual_comment="    =1+1")
+    data = export_history([row], "csv")
+    _, cells = csv.reader(StringIO(data.decode("utf-8-sig")), delimiter=";")
+    assert [cells[i] for i in [1, 3, 4, 10]] == ["' +123", "'-1", "'@test", "'    =1+1"]
+    book = load_workbook(BytesIO(export_history([row], "xlsx")))
+    assert [book.active[2][i].value for i in [1, 3, 4, 10]] == [" +123", "-1", "@test", "    =1+1"]
+    assert all(cell.data_type != "f" for cell in book.active[2])
+    book.close()
