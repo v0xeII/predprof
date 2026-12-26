@@ -10,7 +10,7 @@ from app.services.recognition import Scale, recognize
 from samples import dials, encode, examples, label, tilted
 
 
-def compact_dials(values, *, hand=True, second_hand=False):
+def compact_dials(values, *, hand=True, second_hand=False, label_radius=.705, shadow=False):
     """Соприкасающиеся ободки, чёрные стрелки и широкие втулки под боковым светом."""
     radii = [105, 112, 107, 114, 109]
     signs = [1, -1, 1, 1, -1]
@@ -30,12 +30,21 @@ def compact_dials(values, *, hand=True, second_hand=False):
         cv2.circle(image, center, r, ink, 3, cv2.LINE_AA)
         for digit in range(10):
             cv2.line(image, point(digit, r * .92), point(digit, r), ink, 2, cv2.LINE_AA)
-            label(image, str(digit), point(digit, r * .705), 1.4, ink)
+            label(image, str(digit), point(digit, r * label_radius), 1.4, ink)
         if hand:
-            pointer = np.int32([point(value, 0, -16), point(value, 0, 16), point(value, r * .82)])
+            width, length = (26, .92) if shadow else (16, .82)
+
+            def triangle(offset):
+                return np.int32([point(value, 0, offset-width), point(value, 0, offset+width),
+                                 point(value, r * length, offset)])
+
+            if shadow:
+                cv2.fillConvexPoly(image, triangle(14), (135, 135, 135), cv2.LINE_AA)
+            pointer = triangle(0)
             cv2.fillConvexPoly(image, pointer, ink, cv2.LINE_AA)
         if second_hand and i == 2:
-            cv2.line(image, center, point(value + 4, r * .65), ink, 8, cv2.LINE_AA)
+            color = (110, 110, 110) if shadow else ink
+            cv2.line(image, center, point(value + 4, r * .65), color, 8, cv2.LINE_AA)
         cv2.circle(image, center, 36, ink, -1, cv2.LINE_AA)
         cv2.circle(image, center, 5, (160, 160, 160), -1, cv2.LINE_AA)
     light = np.linspace(.52, 1, image.shape[1])
@@ -59,12 +68,34 @@ def test_touching_dials_with_black_pointers(values, expected):
 
 @pytest.mark.parametrize("last, count, options", [
     (5.00, 5, {}), (5.04, 5, {}), (5.46, 4, {}),
+    (5.04, 5, {"label_radius": .8}),
+    (5.04, 5, {"shadow": True}), (5.46, 5, {"shadow": True, "second_hand": True}),
     (5.46, 5, {"hand": False}), (5.46, 5, {"second_hand": True}),
 ])
 def test_compact_dials_no_guess(last, count, options):
     frame = compact_dials((2.35, 4.68, 6.45, 3.56, last), **options)
     result = recognize(frame, Scale("multi_dial", count, 0, "0012", 1))
     assert result.error and result.value is None
+
+
+def test_labels_touching_ticks_on_rim():
+    frame = compact_dials((3.42, 4.65, 6.43, 2.45, 1.65), label_radius=.8)
+    scale = Scale("multi_dial", 5, 0, "0012", 1)
+    small = cv2.resize(frame, None, fx=.4, fy=.4, interpolation=cv2.INTER_AREA)
+    for variant in (frame, tilted(frame, -4), small):
+        jpeg = cv2.imdecode(np.frombuffer(encode(variant), np.uint8), cv2.IMREAD_COLOR)
+        assert recognize(jpeg, scale).raw_digits == "34621"
+    # Засечка на ободке сама по себе не подтверждает наличие нуля.
+    cv2.rectangle(frame, (125, 49), (165, 86), (129, 129, 129), -1)
+    assert recognize(frame, scale).value is None
+
+
+def test_wide_hands_and_cast_shadows():
+    frame = compact_dials((3.42, 4.65, 6.43, 2.45, 1.65), shadow=True)
+    scale = Scale("multi_dial", 5, 0, "0012", 1)
+    for variant in (frame, tilted(frame, -4)):
+        jpeg = cv2.imdecode(np.frombuffer(encode(variant), np.uint8), cv2.IMREAD_COLOR)
+        assert recognize(jpeg, scale).raw_digits == "34621"
 
 
 def test_multiple_rows_and_obscured_zero_need_review():

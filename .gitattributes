@@ -2,3 +2,5 @@
 ops/*.py text eol=lf
 ops/*.service text eol=lf
 backend/requirements-debian.txt text eol=lf
+*.onnx binary
+backend/app/weights/VISIONSTATE-LICENSE text eol=lf

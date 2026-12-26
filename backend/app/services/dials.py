@@ -89,8 +89,15 @@ def _digits():
 
 def _graduation(mask):
     """Сравниваем подписи в двух направлениях. Нельзя полагаться на чередование."""
+    # У компактных приборов край цифры соприкасается с засечкой и попадает
+    # в один контур со всем ободком. Отсекаем наружные 8 из 120 пикселей
+    # только при чтении подписей, чтобы сохранить исходную форму стрелки.
+    inside = np.zeros_like(mask)
+    cv2.circle(inside, (128, 128), 112, 255, -1)
+    mask = cv2.bitwise_and(mask, inside)
     labels = {}
-    contours = cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]
+    # Внутренние просветы, например в «8», не являются подписями.
+    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
     for c in contours:
         x, y, w, h = cv2.boundingRect(c)
         if not (10 <= h <= 46 and 3 <= w <= 37 and w < 1.2*h):
@@ -122,7 +129,7 @@ def _graduation(mask):
     return (1 if cost[0] < cost[1] else -1), float(np.median(offsets)), float(min(cost))
 
 
-def _position(mask):
+def _rays(mask):
     # Втулка бывает шириной треть шкалы. Ищем штрих, связанный с центром,
     # и сравниваем направление в двух кольцах между втулкой и подписями.
     _, components = cv2.connectedComponents(mask)
@@ -132,13 +139,32 @@ def _position(mask):
     radius = np.hypot(x, y)
     ring = (radius >= 45) & (radius <= 63)
     rays = (x[ring] - 1j*y[ring]) / radius[ring]
-    outer = radius[ring] >= 54
-    if len(rays) < 44 or min(outer.sum(), (~outer).sum()) < 16:
-        raise UnclearDial("Стрелку не видно. Проверьте положение по фото.")
-    direction = np.mean(rays)
-    if abs(direction) < .94 or abs(np.mean(rays[outer]) - np.mean(rays[~outer])) > .075:
+    return rays, radius[ring] >= 54
+
+
+def _positions(face, threshold, mask):
+    # Тень под широкой стрелкой смещает её ось. При двух порогах яркости
+    # тёмная часть стрелки должна давать одно и то же направление.
+    ink = np.percentile(face, 2)
+    directions = []
+    for level in (.5, .75):
+        cutoff = ink + level * (threshold - ink)
+        core = cv2.threshold(face, cutoff, 255, cv2.THRESH_BINARY_INV)[1]
+        rays, outer = _rays(core)
+        if len(rays) < 44 or min(outer.sum(), (~outer).sum()) < 16:
+            raise UnclearDial("Стрелку не видно. Проверьте положение по фото.")
+        direction = np.mean(rays)
+        if abs(direction) < .94 or abs(np.mean(rays[outer]) - np.mean(rays[~outer])) > .075:
+            raise UnclearDial("Не удалось выделить одну стрелку на каждом циферблате.")
+        directions.append(direction)
+
+    # На исходной маске проверяем, нет ли второго, более светлого указателя
+    # вдали от найденной оси. Векторы можно сравнивать без поправки на оборот.
+    rays, _ = _rays(mask)
+    sideways = np.count_nonzero((rays * np.conj(np.mean(directions))).real < .3)
+    if sideways >= 16 or abs(directions[0] - directions[1]) > .05:
         raise UnclearDial("Не удалось выделить одну стрелку на каждом циферблате.")
-    return math.atan2(direction.real, direction.imag)*5/math.pi
+    return [math.atan2(d.real, d.imag)*5/math.pi for d in directions]
 
 
 def read_dials(image, count):
@@ -151,14 +177,15 @@ def read_dials(image, count):
         face = cv2.warpAffine(gray, matrix, (256, 256), borderMode=cv2.BORDER_REPLICATE)
         if face.std() < 16:
             raise UnclearDial("Снимок слишком светлый или тёмный.")
-        mask = cv2.threshold(face, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+        threshold, mask = cv2.threshold(face, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
         sign, offset, cost = _graduation(mask)
-        value = (sign * (_position(mask) - offset)) % 10
+        values = [(sign * (position - offset)) % 10 for position in _positions(face, threshold, mask)]
+        digit = math.floor(values[0])
         # У перехода решение оставляем обходчику. На маленькой шкале
         # ошибка даже в один пиксель заметнее, поэтому отступ увеличивается.
-        fraction = abs(value - round(value))
-        if fraction < max(.095, 4 / r):
+        fraction = min(abs(value - round(value)) for value in values)
+        if digit != math.floor(values[1]) or fraction < max(.095, 4 / r):
             raise UnclearDial("Стрелка на границе делений. Введите показание по снимку.")
-        digits.append(str(math.floor(value)))
+        digits.append(str(digit))
         scores.append(min(1-cost, .75 + fraction/2, .99))
     return "".join(digits), round(min(scores), 3)

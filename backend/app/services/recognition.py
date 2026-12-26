@@ -9,7 +9,7 @@ import numpy as np
 
 from app.services.dials import UnclearDial, read_dials
 from app.services.drums import read_windows
-
+from app.services.wheels import read_wheels
 
 MIN_CONFIDENCE = 0.90
 UNCLEAR = "Не удалось уверенно прочитать шкалу. Снимите цифры крупнее или введите их вручную."
@@ -204,13 +204,30 @@ def recognize(image, scale: Scale) -> Result:
         except UnclearDial as error:
             return Result(error=str(error))
         return Result(parse_digits(digits, scale), digits, score)
+    # В номере могут быть префикс «№», пробелы, буквы и дефисы.
+    serial = re.sub(r"[^0-9]", "", scale.serial_number.translate(_WIDE))
+    result = _read_line(image, scale, serial)
+    if result.error != UNCLEAR:
+        return result
+    wheels = read_wheels(image, scale.scale_digits, scale.decimal_digits)
+    if wheels is None:
+        return result
+    digits, confidence = wheels
+    if digits == serial:
+        return result
+    value = parse_digits(digits, scale)
+    if result.raw_digits and parse_digits(result.raw_digits, scale) != value:
+        return Result(error=AMBIGUOUS)
+    return Result(value, digits, confidence)
+
+
+def _read_line(image, scale, serial):
     engine = _engine()
     output = engine(image, use_det=True, use_cls=False)
     candidates, windows = [], []
-    serial = "".join(scale.serial_number.split())
     for i, raw in enumerate(output.txts or ()):
         text = "".join(raw.split()).translate(_WIDE)
-        if text == serial:
+        if text.replace(",", "").replace(".", "") == serial:
             continue
         box = output.boxes[i] if getattr(output, "boxes", None) is not None else None
         row = (text, float(output.scores[i]), box)
@@ -226,7 +243,7 @@ def recognize(image, scale: Scale) -> Result:
     elif not output.txts and 2 <= image.shape[1] / image.shape[0] <= 16:
         # Уже обрезанное табло без рамки иногда не даёт области детекции.
         text, score = _line(engine, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
-        if text == serial or parse_digits(text, scale) is None:
+        if text.replace(",", "").replace(".", "") == serial or parse_digits(text, scale) is None:
             return Result(error=UNCLEAR)
         region = image
     elif 0 < len(windows) <= 16:

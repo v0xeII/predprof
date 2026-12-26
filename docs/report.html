@@ -775,8 +775,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             </figure>
           </div>
           <h3>Что показала проверка</h3>
-          <p>На пяти из семи синтетических кадров программа прочитала ожидаемые числа. Ещё на двух она предложила проверить показания вручную.</p>
-          <p class="note">Снимки и тест доступны в <a href="https://github.com/v0xeII/predprof/tree/main/examples">examples</a> и <a href="https://github.com/v0xeII/predprof/blob/main/backend/tests/test_dials.py">test_dials.py</a>. Эти результаты относятся к учебным изображениям. Для оценки точности на реальных приборах потребуется отдельная серия фотографий.</p>
+          <p>На пяти из семи <a href="https://github.com/v0xeII/predprof/tree/main/examples">учебных кадров</a> программа прочитала ожидаемые числа. На двух запросила ручную проверку. На реальных приборах с четырьмя и пятью стрелками получили 9 142 и 83 736 кВт·ч.</p>
+          <p class="note">На 12 отдельных фото водомеров шириной 400 пикселей четыре результата совпали с ручным чтением, восемь кадров потребовали сверки. <a href="https://github.com/v0xeII/predprof/blob/main/docs/ACCEPTANCE.md">Источники и условия проверки</a>.</p>
         </div>
         <footer><span>Отсчёт · Командный кейс № 2</span><span class="num">05 / 08</span></footer>
       </article></div>
@@ -961,11 +961,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 </svg>Отсчёт</span><span class="section">Установка и инструменты ИИ</span></header>
         <div class="body">
           <h2>Как собирается рабочая версия</h2>
-<p class="intro">Для испытания нужна чистая Debian 13.7 с двумя виртуальными ядрами, 4 ГБ памяти и SSD на 15 ГБ. Для установки пакетов нужен доступ к apt через sudo. Сценарий скачивает исходный код и зависимости через интернет.</p>
+<p class="intro">Нужны чистая Debian 13.7, два ядра, 4 ГБ памяти, SSD на 15 ГБ, интернет и право запускать apt через sudo. Скрипт сам загрузит код и зависимости.</p>
           <div class="terminal"><code>bash install.sh</code></div>
           <p class="note">Запустите <a href="https://github.com/v0xeII/predprof/blob/main/install.sh">установщик</a> из папки с файлом. Система может запросить пароль sudo.</p>
           <h3>Что делает OpenCode</h3>
-          <p>Установщик запускает OpenCode в командной строке с бесплатной моделью из списка организаторов. Для каждого задания есть навык, описание входных данных и независимые тесты. В каталоге сборки три целевых файла изначально отсутствуют.</p>
+          <p>OpenCode с бесплатной моделью из списка организаторов создаёт три файла с нуля. Для каждого задания подготовлены навык, описание входных данных и независимые тесты.</p>
           <table>
             <thead><tr><th>Задача</th><th style="width: 186px">Результат генерации</th><th>Проверка</th></tr></thead>
             <tbody>
@@ -976,8 +976,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </table>
           <p class="caption-block">Каждый модуль проходит проверку до запуска приложения. После установки код работает локально. Модель генерации кода не получает снимки и историю пользователей.</p>
           <h3>Выбор инструментов</h3>
-          <p>При разработке Codex помогал писать код и тесты. OpenCode подходит для установки, поскольку выполняет подготовленные задания без диалога с пользователем.</p>
-          <p>В приложении RapidOCR читает цифры через ONNX Runtime на процессоре. OpenCV позволяет найти границы шкалы и измерить угол стрелки.</p>
+          <p>Codex помогал писать код и проверять его на примерах. Для установки выбрали OpenCode CLI, поскольку он выполняет задания без диалога с пользователем.</p>
+          <p>OpenCV выравнивает табло и измеряет углы стрелок. RapidOCR читает строки. Для цветных шкал мы обучили детектор окошек на рисунках. <a href="https://github.com/v0xeII/predprof/tree/main/backend/app/weights">VisionState</a> читает каждый барабан. ONNX Runtime выполняет расчёт на процессоре.</p>
           <div class="source">
             <p><a href="https://github.com/v0xeII/predprof">Репозиторий проекта</a> · <a href="https://github.com/v0xeII/predprof/blob/main/README.md">Инструкция по запуску</a> · <a href="https://github.com/v0xeII/predprof/tree/main/.opencode/skills">Навыки OpenCode</a> · <a href="https://github.com/v0xeII/predprof/tree/main/prompts">Задания агенту</a></p>
             <p><a href="https://cloud.predprof.olimpiada.ru/index.php/s/ea5Lm5WLrApsFto">Задание олимпиады</a> · <a href="https://cloud.predprof.olimpiada.ru/index.php/s/e4YmAdwjptKcHM8">Видеопрезентация организаторов</a></p>

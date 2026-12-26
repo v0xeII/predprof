@@ -48,6 +48,18 @@ class Protocol(unittest.TestCase):
                         text("```python\nnumber = "), text("7\n```"))
         self.assertEqual(response(stream, JOBS[0].skill), "number = 7\n")
 
+    def test_code_fences_are_specific_to_the_job(self):
+        for job in JOBS:
+            for label in ("python", "Python3", "py", "jsx", "js", "javascript", "html", "sh", ""):
+                stream = events(loaded(job.skill), text(f"```{label}\nvalue = 1\n```"))
+                with self.subTest(job=job.skill, label=label):
+                    allowed = {"python", "Python3", "py"} if job.function else {"jsx", "javascript", "js"}
+                    if not label or label in allowed:
+                        self.assertEqual(response(stream, job.skill), "value = 1\n")
+                    else:
+                        with self.assertRaises(Rejected):
+                            response(stream, job.skill)
+
     def test_incomplete_or_unexpected_output(self):
         outputs = [
             events(text("number = 7")),
@@ -79,6 +91,32 @@ class Protocol(unittest.TestCase):
         self.assertEqual(error.exception.wait, 2)
         self.assertNotIn("PRIVATE", str(error.exception))
 
+    def test_terminal_quota_takes_priority_over_invalid_tool_or_incomplete_events(self):
+        failed_skill = {"type": "tool_use", "part": {"tool": "skill", "state": {"status": "error"}}}
+        stream = events(failed_skill, {"type": "error", "error": {"status": 429, "retryAfterMs": 3851000}}, status=1)
+        stream.stdout = b"invalid json\n" + stream.stdout
+        with self.assertRaises(Unavailable) as error:
+            response(stream, JOBS[0].skill)
+        self.assertEqual(error.exception.wait, 3851)
+
+    def test_pending_retry_matters_only_after_interruption(self):
+        pending = {"type": "retry", "timestamp": 90000, "nextRetryAt": 103500,
+                   "error": {"status": 429, "retryAfterMs": 15000}}
+        with patch.object(generate.time, "time", return_value=100):
+            with self.assertRaises(Unavailable) as error:
+                response(events(pending, status=1), JOBS[0].skill)
+            self.assertEqual(error.exception.wait, 5)
+            self.assertEqual(response(events(pending, loaded(), text("x=1")), JOBS[0].skill), "x=1\n")
+        with patch.object(generate.time, "time", return_value=106):
+            self.assertIsNone(generate.quota_error([pending], interrupted=True))
+
+    def test_quota_default_for_invalid_retry_after(self):
+        for delay in ("?", None, -100, 0, False):
+            stream = events({"type": "error", "error": {"status": 429, "retryAfterMs": delay}}, status=1)
+            with self.subTest(delay=delay), self.assertRaises(Unavailable) as error:
+                response(stream, JOBS[0].skill)
+            self.assertEqual(error.exception.wait, 60)
+
     def test_catalogue_prioritizes_allowed_names(self):
         options = Namespace()
         catalogue = "\n".join(["opencode/other-free", MODELS[4], MODELS[0]]).encode()
@@ -101,6 +139,45 @@ class Protocol(unittest.TestCase):
         self.assertEqual([call.args[2] for call in request.call_args_list], [MODELS[0], MODELS[0]])
         pause.assert_called_once_with(5)
         self.assertEqual(sum("Повтор разрешён после" in message for message in messages), 2)
+
+    def test_quota_does_not_spend_a_correction_attempt(self):
+        quota = events({"type": "error", "error": {"status": 429, "retryAfterMs": 7200000}}, status=1)
+        invalid = events(loaded(), text("invalid module"))
+        with tempfile.TemporaryDirectory() as work:
+            options = Namespace(build=Path(work), source=Path(__file__).resolve().parents[1])
+            for responses in ((quota, invalid, invalid), (invalid, quota, invalid)):
+                with self.subTest(first=responses[0].returncode), \
+                        patch.object(generate, "cli", side_effect=responses) as calls, \
+                        patch.object(generate.time, "sleep") as pause:
+                    with self.assertRaisesRegex(RuntimeError, "Две неудачные попытки"):
+                        generate.generate(options, JOBS[0], list(MODELS), lambda line: None)
+                    pause.assert_called_once_with(7200)
+                    self.assertEqual(calls.call_count, 3)
+                    self.assertIn("Ошибка синтаксиса", calls.call_args.args[-1][-1])
+                    self.assertEqual([call.args[2] for call in calls.call_args_list], [MODELS[0]] * 3)
+
+    def test_quota_over_two_hours_stops_before_another_request(self):
+        quota = events({"type": "error", "error": {"status": 429, "retryAfterMs": 7200001}}, status=1)
+        with tempfile.TemporaryDirectory() as work:
+            options = Namespace(build=Path(work), source=Path(__file__).resolve().parents[1])
+            with patch.object(generate, "cli", return_value=quota) as request, \
+                    patch.object(generate.time, "sleep") as pause:
+                with self.assertRaisesRegex(RuntimeError, "более двух часов"):
+                    generate.generate(options, JOBS[0], list(MODELS), lambda line: None)
+            request.assert_called_once()
+            pause.assert_not_called()
+
+    def test_respect_pending_quota_on_cli_timeout(self):
+        partial = events({"type": "retry", "nextRetryAt": 104500, "error": {"type": "provider.free-limit"}})
+        timeout = subprocess.TimeoutExpired(["test"], timeout=300, output=partial.stdout)
+        with tempfile.TemporaryDirectory() as work:
+            options = Namespace(build=Path(work), source=Path(__file__).resolve().parents[1])
+            with patch.object(generate, "cli", side_effect=timeout), \
+                    patch.object(generate.time, "time", return_value=100), \
+                    patch.object(generate.time, "sleep") as pause:
+                with self.assertRaisesRegex(RuntimeError, "Повторный отказ"):
+                    generate.generate(options, JOBS[0], list(MODELS), lambda line: None)
+            pause.assert_called_once_with(6)
 
     def test_module_removed_before_retry_with_diagnostic(self):
         job = JOBS[0]

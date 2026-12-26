@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 
 from generate_checks import Rejected, check_jsx, check_python
@@ -23,6 +23,7 @@ MODELS = tuple(f"opencode/{name}-free" for name in (
     "glm-5.3-flash", "minimax-m3.1-flash", "longcat-2.5", "flint-40b", "beam",
     "inkling-2-small", "nemotron-3.5-super-vl",
 ))
+MAX_QUOTA_WAIT = 7200
 
 
 @dataclass(frozen=True)
@@ -102,16 +103,64 @@ def models_for(options):
     return choices
 
 
-def response(result, skill):
-    text = []
-    loaded = False
-    for line in result.stdout.splitlines():
+def events_from(stdout):
+    events = []
+    for line in stdout.splitlines():
         if not line.strip():
             continue
         try:
-            event = json.loads(line)
+            events.append(json.loads(line))
         except ValueError:
-            raise Rejected("OpenCode не вернул ожидаемый поток JSON.") from None
+            # Даже после испорченной строки CLI мог явно задать срок повтора.
+            events.append(None)
+    return events
+
+
+def quota_error(events, *, interrupted):
+    """Сначала учитываем ограничение провайдера, даже если раньше упал вызов навыка."""
+    def positive_ms(value):
+        return type(value) in (int, float) and value > 0
+
+    for event in reversed(events):
+        if not isinstance(event, dict):
+            continue
+        pending = interrupted and event.get("type") == "retry"
+        if not pending and event.get("type") != "error":
+            continue
+        error = event.get("error")
+        if not isinstance(error, dict) or not (
+            error.get("status") == 429 or error.get("type") == "provider.free-limit"
+        ):
+            return None
+        delay = error.get("retryAfterMs")
+        # У прерванного внутреннего повтора CLI известен абсолютный срок.
+        # При успешном завершении старые события retry уже не актуальны.
+        deadline = event.get("nextRetryAt")
+        if pending and positive_ms(deadline):
+            now = int(time.time() * 1000)
+            if positive_ms(delay):
+                sent = event.get("timestamp")
+                deadline = max(deadline, (sent if positive_ms(sent) else now) + delay)
+            delay = deadline - now
+            if delay <= 0:
+                return None
+        if not positive_ms(delay):
+            delay = 60_000
+        if delay >= 10**13:
+            raise RuntimeError("OpenCode передал слишком большой срок сброса квоты. Повторите установку позже.")
+        return Unavailable("OpenCode исчерпал квоту бесплатных запросов (HTTP 429).",
+                           wait=math.ceil(delay / 1000))
+    return None
+
+
+def response(result, skill):
+    events = events_from(result.stdout)
+    limit = quota_error(events, interrupted=bool(result.returncode))
+    if limit:
+        raise limit
+    text = []
+    loaded = False
+    for event in events:
         if not isinstance(event, dict) or not isinstance(event.get("part", {}), dict):
             raise Rejected("Неверный формат события OpenCode.")
         kind = event.get("type")
@@ -120,23 +169,21 @@ def response(result, skill):
             error = event.get("error", {})
             if not isinstance(error, dict):
                 raise Rejected("OpenCode не вернул описание ошибки.")
-            if error.get("status") == 429 or error.get("type") == "provider.free-limit":
-                delay = error.get("retryAfterMs") or 60_000
-                if not isinstance(delay, (int, float)) or not 0 < delay < 10**13:
-                    delay = 60_000
-                raise Unavailable("OpenCode исчерпал квоту бесплатных запросов (HTTP 429).",
-                                  wait=math.ceil(delay / 1000))
             if str(error.get("type", "")).startswith("provider."):
                 raise Unavailable("Провайдер OpenCode не принял запрос. Проверьте доступность модели.")
             raise Rejected("OpenCode сообщил об ошибке выполнения задания.")
         if kind == "tool_use":
             state = part.get("state", {})
-            if (part.get("tool") != "skill" or not isinstance(state, dict)
-                    or state.get("status") != "completed" or not isinstance(state.get("input"), dict)
-                    or state["input"].get("id") != skill or not isinstance(state.get("output"), str)
+            if part.get("tool") != "skill":
+                raise Rejected("Вызван посторонний инструмент. Разрешён только skill.")
+            if not isinstance(state, dict) or state.get("status") != "completed":
+                raise Rejected("Вызов skill не завершился успешно. Укажи точный id навыка.")
+            if not isinstance(state.get("input"), dict) or state["input"].get("id") != skill:
+                raise Rejected("Идентификатор вызванного навыка не совпал с заданием.")
+            if (not isinstance(state.get("output"), str)
                     or not state["output"].startswith(f'<skill_content name="{skill}">')
                     or not state["output"].rstrip().endswith("</skill_content>")):
-                raise Rejected("Нужен успешный вызов только указанного инструмента skill с точным id.")
+                raise Rejected("OpenCode не подтвердил содержимое указанного навыка.")
             loaded = True
         if kind == "text" and loaded:
             if not isinstance(part.get("text"), str):
@@ -151,10 +198,14 @@ def response(result, skill):
 
     body = "".join(text).strip()
     if "```" in body:
-        blocks = re.findall(r"```[a-zA-Z]*[ \t]*\r?\n(.*?)\r?\n[ \t]*```", body, re.S)
+        blocks = re.findall(r"```([a-zA-Z0-9]*)[ \t]*\r?\n(.*?)\r?\n[ \t]*```", body, re.S)
         if len(blocks) != 1 or body.count("```") != 2:
             raise Rejected("Нужен один полный файл в одном блоке кода.")
-        body = blocks[0].strip()
+        language, code = blocks[0]
+        allowed = {"jsx", "javascript", "js"} if skill == "meter-directory" else {"python", "python3", "py"}
+        if language and language.lower() not in allowed:
+            raise Rejected("Язык блока кода не соответствует заданию.")
+        body = code.strip()
     if not body or len(body.encode()) > 32768 or "\x00" in body:
         raise Rejected("Нужен непустой текстовый модуль до 32 КиБ.")
     return body + "\n"
@@ -211,9 +262,12 @@ def generate(options, job, models, log):
     target = options.build / job.target
     prompt = (options.source / "prompts" / f"{job.skill}.md").read_text(encoding="utf-8")
     reason = ""
-    for attempt in (1, 2):
+    waited = False
+    attempt = 1
+    while attempt <= 2:
         model = models[0]
         wrote = False
+        stage = "OpenCode"
         log(f"{job.skill} → {job.target}, попытка {attempt}/2, модель {model}")
         started = time.monotonic()
         try:
@@ -223,6 +277,7 @@ def generate(options, job, models, log):
             ])
             code = response(result, job.skill)
             log(f"Навык {job.skill} загружен, ответ получен за {time.monotonic() - started:.1f} с.")
+            stage = "проверка синтаксиса"
             if job.function:
                 check_python(code, job.function)
             else:
@@ -231,6 +286,7 @@ def generate(options, job, models, log):
             with target.open("x", encoding="utf-8", newline="\n") as file:
                 file.write(code)
             wrote = True
+            stage = job.test
             try:
                 count = check_contract(options.build, job)
             finally:
@@ -238,27 +294,33 @@ def generate(options, job, models, log):
                     raise RuntimeError("Состав сборки или контрольная сумма файлов изменились.")
             log(f"{job.test} пройдено тестов {count}. SHA-256 {digest}")
             return
-        except subprocess.TimeoutExpired:
-            failure = Rejected("Превышено время ожидания OpenCode или тестов.")
+        except subprocess.TimeoutExpired as exc:
+            limit = quota_error(events_from(exc.stdout or b""), interrupted=True) if stage == "OpenCode" else None
+            failure = limit or Rejected(f"Превышено время ожидания на этапе «{stage}».")
         except Rejected as exc:
             failure = exc
         log(str(failure))
         if wrote:
             target.unlink()
         if isinstance(failure, Unavailable) and failure.wait:
-            retry = datetime.now(timezone.utc) + timedelta(seconds=failure.wait)
+            retry = datetime.fromtimestamp(math.ceil(time.time()) + failure.wait, timezone.utc)
             log(f"Повтор разрешён после {retry.isoformat(timespec='seconds')}.")
+            if failure.wait > MAX_QUOTA_WAIT:
+                raise RuntimeError("Квота недоступна более двух часов. Повторите установку позже.")
+            if waited:
+                raise RuntimeError(f"Повторный отказ по квоте для {job.skill}. Повторите установку позже.")
+            log("Ожидаем сброса квоты. Номер попытки не меняется.")
+            waited = True
+            time.sleep(min(failure.wait + 1, MAX_QUOTA_WAIT))
+            continue
         if attempt == 2:
             raise RuntimeError(f"Две неудачные попытки {job.skill}. Установка прервана.")
         if isinstance(failure, Unavailable):
-            if failure.wait:
-                if failure.wait > 7200:
-                    raise RuntimeError("Квота недоступна более двух часов. Повторите установку позже.")
-                time.sleep(failure.wait + 1)
-            elif len(models) > 1:
+            if len(models) > 1:
                 models.pop(0)
         else:
             reason = "\nПредыдущая попытка не прошла проверку. " + str(failure)
+        attempt += 1
 
 
 def main():
