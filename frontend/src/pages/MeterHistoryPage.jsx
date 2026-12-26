@@ -1,6 +1,6 @@
 import { UnavailableMeter } from '../components/UnavailableMeter';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import {
   ResponsiveContainer,
   BarChart,
@@ -47,6 +47,8 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [exporting, setExporting] = useState(false);
   const target = searchParams.get('meterId');
+  const { key: navigation } = useLocation();
+  const rowRef = useRef(null);
   const meter = target === null ? meters[0] : meters.find(m => String(m.id) === target);
 
   const meterReadings = useMemo(() => {
@@ -55,6 +57,17 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
       .filter((r) => r.meter_id === meter.id)
       .sort(newestFirst);
   }, [readings, meter]);
+
+  const selected = target && meterReadings.find(r => String(r.id) === searchParams.get('readingId'))?.id;
+  useEffect(() => {
+    if (!selected || !rowRef.current) return;
+    // Шапка возвращает страницу наверх при смене раздела. Переходим к строке после этого.
+    const frame = requestAnimationFrame(() => {
+      rowRef.current?.focus({ preventScroll: true });
+      rowRef.current?.scrollIntoView?.({ block: 'center' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selected, navigation]);
 
   const chartData = useMemo(() => {
     const asc = [...meterReadings].reverse();
@@ -241,7 +254,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             {chartData.some(row => row.isSpike || row.isPeriod) && <span><i className="alert" />Аномалия</span>}
             {thresholdValue != null && <span><i className="limit" />Порог для последнего замера
               {' '}{thresholdValue.toLocaleString('ru-RU', { maximumFractionDigits: Math.min(dec + 4, 8) })} {unit}
-              {' '}(+{settings?.max_growth_percent ?? 50}%)</span>}
+              {' '}(+{String(settings?.max_growth_percent ?? 50).replace('.', ',')}%)</span>}
           </div>
         )}
       </section>
@@ -263,7 +276,10 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             </thead>
             <tbody>
               {meterReadings.map((r) => (
-                <tr key={r.id} className="hover:bg-subtle/70">
+                <tr key={r.id} className="hover:bg-subtle/70"
+                  aria-current={r.id === selected ? 'true' : undefined}
+                  ref={r.id === selected ? rowRef : null}
+                  tabIndex={r.id === selected ? -1 : undefined}>
                   <td data-label="Дата" className="py-3 pr-4 tabular-nums text-[13px] whitespace-nowrap">
                     <div className="date-with-photo">
                       {formatRuDate(r.reading_date)}

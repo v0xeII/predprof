@@ -80,19 +80,25 @@ function Progress({ rows, filter, setFilter }) {
 }
 
 function statusText(reading) {
-  const issue = reading?.anomalies?.find((a) => a.severity === 'critical') || reading?.anomalies?.[0];
   if (!reading) return 'Нет показаний';
-  if (!issue) return 'В норме';
-  if (issue.anomaly_type === 'consumption_spike') {
-    const growth = issue.details?.growth_percent;
-    return (
-      'Рост ' +
-      (growth != null
-        ? '+' + growth.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%'
-        : issue.message.match(/\+[\d.,]+%/)?.[0] || 'расхода')
-    );
+  const issues = reading.anomalies || [];
+  if (!issues.length) return 'В норме';
+  const spike = issues.find(a => a.anomaly_type === 'consumption_spike');
+  const period = issues.find(a => ['period_too_long', 'period_too_short'].includes(a.anomaly_type));
+  const labels = [];
+  if (spike) {
+    const growth = spike.details?.growth_percent;
+    labels.push(growth != null && growth >= 0.1 && growth < 10000
+      ? 'Рост ' + growth.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%'
+      : 'Рост расхода');
   }
-  return issue.anomaly_type === 'decreasing_value' ? 'Снижение' : 'Интервал';
+  if (issues.some(a => a.anomaly_type === 'decreasing_value')) labels.push('Снижение');
+  if (period) {
+    const days = period.details?.interval_days;
+    const interval = days == null ? 'Интервал' : days + '\u00a0дн.';
+    labels.push(!labels.length && days != null ? 'Интервал ' + interval : interval);
+  }
+  return labels.join(' · ') || 'На проверку';
 }
 
 function MeterRow({ meter, reading, status, admin }) {
@@ -145,7 +151,6 @@ function MeterRow({ meter, reading, status, admin }) {
           <CheckCircle2 size={15} />
         )}
         {statusText(reading)}
-        {reading?.anomalies?.length > 1 && ' +' + (reading.anomalies.length - 1)}
       </span>
       <ChevronRight className="next" size={18} />
     </Link>

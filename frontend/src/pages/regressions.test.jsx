@@ -18,6 +18,37 @@ const create = (value, extra = {}) => readingsApi.create({
   meter_id: 1, reading_date: '2026-12-19T12:00:00Z', final_value: value, ...extra,
 });
 
+it('shows both the consumption spike and the time between readings in the route', async () => {
+  const meter = await metersApi.get(1);
+  const reading = {
+    id: 8, meter_id: meter.id, reading_date: '2026-03-08', final_value: 126, consumption_delta: 16,
+    anomalies: [
+      { anomaly_type: 'period_too_long', severity: 'warning', details: { interval_days: 36 } },
+      { anomaly_type: 'consumption_spike', severity: 'critical', details: { growth_percent: 60.5 } },
+    ],
+  };
+  render(<MemoryRouter><DashboardPage meters={[meter]} readings={[reading]} /></MemoryRouter>);
+  expect(screen.getByText('Рост 60,5% · 36 дн.')).toBeTruthy();
+});
+
+it('selects only the requested reading in a notification link', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({width: 760, height: 280});
+  const meter = await metersApi.get(1);
+  const readings = await readingsApi.listForMeter(1);
+  const target = readings.at(-1);
+  const view = render(<MemoryRouter initialEntries={['/history?meterId=1&readingId=' + target.id]}>
+    <MeterHistoryPage meters={[meter]} readings={readings} />
+  </MemoryRouter>);
+  const highlighted = view.container.querySelector('.history-data tr[aria-current="true"]');
+  expect(highlighted).toBe(view.container.querySelector('.history-data tbody tr:last-child'));
+  expect(highlighted).not.toBeNull();
+  view.rerender(<MemoryRouter>
+    <MeterHistoryPage meters={[meter]} readings={readings.filter(r => r.id !== target.id)} />
+  </MemoryRouter>);
+  expect(view.container.querySelector('[aria-current="true"]')).toBeNull();
+});
+
 it.each([['scan', ScanPage], ['history', MeterHistoryPage]])('rejects unknown meter links in %s', async (_, Page) => {
   render(<MemoryRouter initialEntries={['/?meterId=999']}>
     <Page meters={await metersApi.list()} readings={[]} draft={{ current: null }} />

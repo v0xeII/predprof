@@ -160,12 +160,16 @@ export function Layout({
                     onClick={() => {
                       onMarkRead(n.id);
                       setMenu(null);
-                      if (n.meter_id) navigate('/history?meterId=' + n.meter_id);
+                      if (n.meter_id) {
+                        const params = new URLSearchParams({ meterId: n.meter_id });
+                        if (n.reading_id) params.set('readingId', n.reading_id);
+                        navigate('/history?' + params);
+                      }
                     }}
                   >
                     <span>
                       <b>{n.title}</b>
-                      <small>{formatRuDate(n.created_at)}</small>
+                      <small><span className="sr-only">Получено </span>{formatRuDate(n.created_at)}</small>
                     </span>
                     {n.message}
                   </button>

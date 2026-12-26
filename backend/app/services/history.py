@@ -34,7 +34,7 @@ def apply_result(db, reading, result, *, notify=False):
         mark.message = data["message"]
         mark.details_json = json.dumps(data["details"], ensure_ascii=False)
         if notify:
-            notify_anomaly(db, reading.meter, reading, mark.message, mark.severity)
+            notify_anomaly(db, reading.meter, reading, mark)
     for old in existing.values():
         reading.anomalies.remove(old)
 

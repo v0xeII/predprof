@@ -8,6 +8,7 @@ from email.message import EmailMessage
 from sqlalchemy.orm import Session
 
 from app import config, models
+from app.dates import moscow_day
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ def _send_email_safe(recipient: str, subject: str, body: str) -> bool:
             server.send_message(msg)
         return True
     except Exception as exc:
-        logger.warning("SMTP notification failed for %s: %s", recipient, exc)
+        logger.warning("Не удалось отправить уведомление по почте (%s)", type(exc).__name__)
         return False
 
 
@@ -38,12 +39,20 @@ def notify_anomaly(
     db: Session,
     meter: models.Meter,
     reading: models.Reading,
-    anomaly_message: str,
-    severity: str,
+    anomaly: models.Anomaly,
 ) -> None:
     """Create UI notifications for the meter owner and all active admins."""
-    title = f"Аномалия: прибор {meter.serial_number}"
-    body = f"Место: {meter.location}. Показание: {reading.final_value}. {anomaly_message}"
+    title = {
+        "period_too_short": "Короткий интервал",
+        "period_too_long": "Долгий перерыв",
+        "decreasing_value": "Показание снизилось",
+        "consumption_spike": "Рост расхода",
+    }.get(anomaly.anomaly_type, "Проверьте показание")
+    day = moscow_day(reading.reading_date).strftime("%d.%m.%Y")
+    value = f"{reading.final_value:.{meter.decimal_digits}f}".replace(".", ",")
+    unit = "м³" if meter.meter_type == "water" else "кВт·ч"
+    body = (f"№ {meter.serial_number} · {meter.location}\n"
+            f"Замер {day} · {value} {unit}\n{anomaly.message}")
 
     recipients: dict[int, models.User] = {}
     owner = db.get(models.User, meter.user_id)
@@ -64,7 +73,7 @@ def notify_anomaly(
             reading_id=reading.id,
             title=title,
             message=body,
-            severity=severity if severity in {"info", "warning", "critical"} else "warning",
+            severity=anomaly.severity if anomaly.severity in {"info", "warning", "critical"} else "warning",
             is_read=False,
         )
         db.add(notif)

@@ -228,7 +228,7 @@
 }
 .meter-row {
   display: grid;
-  grid-template-columns: 42px minmax(0, 2.45fr) minmax(100px, .82fr) minmax(124px, 1fr) minmax(106px, .85fr) minmax(125px, .85fr) 18px;
+  grid-template-columns: 42px minmax(0, 2.45fr) minmax(100px, .82fr) minmax(124px, 1fr) minmax(106px, .85fr) minmax(160px, .95fr) 18px;
   align-items: center;
   gap: 14px;
   padding: 19px 24px;
@@ -298,6 +298,7 @@ a.meter-row:focus-visible {
 }
 .meter-row .status.check {
   background: var(--color-warnbg);
+  text-wrap: balance;
 }
 .next {
   color: var(--color-muted);
@@ -334,7 +335,8 @@ a.meter-row:focus-visible {
   .legend b {font-size: 17px;}
   .legend i {justify-self: end;}
   .legend span {grid-row: 2; grid-column: span 2;}
-  .meter-row {grid-template-columns: 40px 2fr 95px 112px 86px 114px 14px;}
+  .meter-row {grid-template-columns: 40px 2fr 95px 112px 86px 144px 14px;}
+  .meter-row .status {font-size: 12px; padding: 4px 7px;}
   .journal-tools {gap: 8px;}
   .search-field {width: 206px;}
   .journal-head {gap: 10px; padding-inline: 18px;}
@@ -353,7 +355,7 @@ a.meter-row:focus-visible {
   .meter-row .when, .meter-row .value {grid-column: 2;}
   .meter-row .value, .meter-row .status {grid-row: 2;}
   .meter-row .status, .meter-row .consumption {grid-column: 3; justify-self: end;}
-  .meter-row .status {font-size: 12px; padding: 4px 7px;}
+  .meter-row .status {max-width: 154px;}
   .when, .consumption {font-size: 13px;}
   .consumption::before {content: 'Расход ';}
   .meter-row .next, .column-head {display: none;}

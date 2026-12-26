@@ -540,9 +540,11 @@
   display: block;
   font-size: 13px;
   color: var(--color-soft);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 .alerts .pop-title,
-.alerts button span {
+.alerts button > span {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -555,8 +557,16 @@
 .alerts .read b {
   color: var(--color-muted);
 }
-.alerts button span {
+.alerts button > span {
   margin-bottom: 6px;
+}
+.alerts button small {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+.alerts > button:not(.link) + button:not(.link) {
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
 }
 @media (max-width: 1050px) {
   .identity {

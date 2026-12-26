@@ -6,11 +6,13 @@ import {
   DEMO_USERS,
 } from './mockData';
 
-import { readingDay, oldestFirst, newestFirst, unitForType } from '../lib/utils';
+import { readingDay, oldestFirst, newestFirst, unitForType, formatRuDate, formatRuNumber } from '../lib/utils';
 import { download, makeReport } from '../lib/export';
 
 const STORAGE_KEY = 'schetchik_oc_demo_v1';
 export const isDemo = true;
+
+const measurement = (value) => value.toLocaleString('ru-RU', { maximumFractionDigits: 4 });
 
 function computeAnomalies(readings, settings) {
   const byMeter = new Map();
@@ -32,8 +34,8 @@ function computeAnomalies(readings, settings) {
           meter_id: r.meter_id,
           anomaly_type: 'decreasing_value',
           severity: 'critical',
-          message: `Значение меньше предыдущего (${prev.final_value})`,
-          details_json: JSON.stringify({ previous_value: prev.final_value, current_value: r.final_value }),
+          message: `Показание снизилось с ${measurement(prev.final_value)} до ${measurement(r.final_value)}. Расход не вычислен.`,
+          details: { previous_value: prev.final_value, final_value: r.final_value },
           is_resolved: false,
           created_at: r.created_at,
         });
@@ -41,27 +43,17 @@ function computeAnomalies(readings, settings) {
 
       const intervalDays =
         (Date.parse(readingDay(r.reading_date)) - Date.parse(readingDay(prev.reading_date))) / 86400000;
-      if (intervalDays < settings.min_interval_days) {
+      const { min_interval_days, max_interval_days } = settings;
+      if (intervalDays < min_interval_days || intervalDays > max_interval_days) {
+        const short = intervalDays < min_interval_days;
         anomalies.push({
           id: nextId++,
           reading_id: r.id,
           meter_id: r.meter_id,
-          anomaly_type: 'period_too_short',
+          anomaly_type: short ? 'period_too_short' : 'period_too_long',
           severity: 'warning',
-          message: `Короткий интервал: ${Math.round(intervalDays)} дн. (минимум ${settings.min_interval_days} дн.)`,
-          details_json: JSON.stringify({ interval_days: Math.round(intervalDays) }),
-          is_resolved: false,
-          created_at: r.created_at,
-        });
-      } else if (intervalDays > settings.max_interval_days) {
-        anomalies.push({
-          id: nextId++,
-          reading_id: r.id,
-          meter_id: r.meter_id,
-          anomaly_type: 'period_too_long',
-          severity: 'warning',
-          message: `Пропуск периода: ${Math.round(intervalDays)} дн. (максимум ${settings.max_interval_days} дн.)`,
-          details_json: JSON.stringify({ interval_days: Math.round(intervalDays) }),
+          message: `Между замерами ${intervalDays} дн. Допустимо от ${min_interval_days} до ${max_interval_days} дн.`,
+          details: { interval_days: intervalDays, min_interval_days, max_interval_days },
           is_resolved: false,
           created_at: r.created_at,
         });
@@ -79,12 +71,14 @@ function computeAnomalies(readings, settings) {
             meter_id: r.meter_id,
             anomaly_type: 'consumption_spike',
             severity: 'critical',
-            message: `Рост потребления +${Math.round(growthPct)}% (порог +${settings.max_growth_percent}%)`,
-            details_json: JSON.stringify({
-              growth_percent: Math.round(growthPct * 10) / 10,
+            message: `Расход вырос с ${measurement(prevDelta)} до ${measurement(delta)}. ` +
+              `Порог роста ${measurement(settings.max_growth_percent)}%.`,
+            details: {
+              growth_percent: growthPct,
+              max_growth_percent: settings.max_growth_percent,
               previous_delta: prevDelta,
               current_delta: delta,
-            }),
+            },
             is_resolved: false,
             created_at: r.created_at,
           });
@@ -109,7 +103,7 @@ function buildInitialState() {
   const notifications = [];
   for (const anomaly of anomalies) {
     const meter = DEMO_METERS.find(m => m.id === anomaly.meter_id);
-    notify({ users: DEMO_USERS, notifications }, meter, anomaly);
+    notify({ users: DEMO_USERS, notifications, readings }, meter, anomaly);
   }
 
   return {
@@ -544,13 +538,22 @@ export const readingsApi = {
 
 function notify(state, meter, anomaly) {
   const people = state.users.filter(u => u.id === meter.user_id || (u.role === 'admin' && !u.is_blocked));
+  const reading = state.readings.find(r => r.id === anomaly.reading_id);
+  const title = {
+    period_too_short: 'Короткий интервал',
+    period_too_long: 'Долгий перерыв',
+    decreasing_value: 'Показание снизилось',
+    consumption_spike: 'Рост расхода',
+  }[anomaly.anomaly_type] || 'Проверьте показание';
+  const value = formatRuNumber(reading.final_value, meter.decimal_digits);
+  const when = formatRuDate(reading.reading_date);
   for (const user of people) {
     state.notifications.unshift({
       id: Math.max(0, ...state.notifications.map(n => n.id)) + 1,
       user_id: user.id,
       reading_id: anomaly.reading_id,
-      title: 'Аномалия · № ' + meter.serial_number,
-      message: meter.location + '. ' + anomaly.message,
+      title,
+      message: `№ ${meter.serial_number} · ${meter.location}\nЗамер ${when} · ${value} ${unitForType(meter.meter_type)}\n${anomaly.message}`,
       severity: anomaly.severity,
       is_read: false,
       created_at: anomaly.created_at || new Date().toISOString(),

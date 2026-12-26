@@ -2,6 +2,13 @@
 from decimal import Decimal
 
 
+def _number(value):
+    text = f"{value:f}"
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text.replace(".", ",")
+
+
 def analyze(readings, settings):
     results = []
     previous = prior_delta = None
@@ -26,7 +33,7 @@ def analyze(readings, settings):
                     raise ValueError("Снижение показания не подтверждено")
                 marks.append({
                     "anomaly_type": "decreasing_value", "severity": "critical",
-                    "message": f"Показание снизилось с {old} до {value}. Расход за период не вычислен.",
+                    "message": f"Показание снизилось с {_number(old)} до {_number(value)}. Расход не вычислен.",
                     "details": {"previous_value": float(old), "final_value": float(value)},
                 })
             else:
@@ -35,7 +42,8 @@ def analyze(readings, settings):
                     growth = 100 * (delta - prior_delta) / prior_delta
                     marks.append({
                         "anomaly_type": "consumption_spike", "severity": "critical",
-                        "message": f"Расход вырос с {prior_delta} до {delta}. Порог роста {threshold}%.",
+                        "message": (f"Расход вырос с {_number(prior_delta)} до {_number(delta)}. "
+                                    f"Порог роста {_number(threshold)}%."),
                         "details": {"previous_delta": float(prior_delta), "current_delta": float(delta),
                                     "growth_percent": float(growth), "max_growth_percent": float(threshold)},
                     })

@@ -265,6 +265,10 @@ def test_recompute(client, admin, meter):
     assert admin.get("/api/admin/reports/summary").json()["total_anomalies"] == 2
     notices = client.get("/api/notifications").json()
     assert len(notices) == 2 and notices[0]["meter_id"] == 1
+    assert {notice["title"] for notice in notices} == {"Долгий перерыв", "Рост расхода"}
+    for notice in notices:
+        assert notice["reading_id"] == row["id"]
+        assert notice["message"].startswith("№ 000123 · Дом 1\nЗамер 08.03.2026 · 126,000 м³\n")
     path = f"/api/notifications/{notices[0]['id']}/read"
     assert_error(admin.post(path), 404, "not_found")
     assert client.post(path).json()["is_read"]
