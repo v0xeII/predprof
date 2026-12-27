@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Crop, RotateCw, ScanLine, Undo2 } from 'lucide-react';
+import { Crop, RotateCw, ScanLine, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from './ui/Button';
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from './ui/Dialog';
 
@@ -19,18 +19,36 @@ function initialBox(w, h, dial) {
   return { l: x, r: w - x, t: y, b: h - y };
 }
 
-function shift(box, grip, dx, dy, w, h) {
+function rotateBox(box, h) {
+  return { l: h - box.b, t: box.l, r: h - box.t, b: box.r };
+}
+
+function closeUp(box, w, h, stage) {
+  // Вокруг выделения оставляем место для пальца. Ограничиваем увеличение
+  // восьмикратным, в том числе при случайном выделении пары пикселей.
+  const aspect = stage.width / stage.height || w / h;
+  const pad = (span, size) => Math.max(size / 8, span + Math.min(span, size - span) / 4);
+  const dx = pad(box.r - box.l, w);
+  const dy = pad(box.b - box.t, h);
+  const width = Math.min(w, Math.ceil(Math.max(dx, dy * aspect)));
+  const height = Math.min(h, Math.ceil(Math.max(dy, dx / aspect)));
+  const l = clamp(Math.round((box.l + box.r - width) / 2), 0, w - width);
+  const t = clamp(Math.round((box.t + box.b - height) / 2), 0, h - height);
+  return { l, t, r: l + width, b: t + height };
+}
+
+function shift(box, grip, dx, dy, view) {
   const { l, r, t, b } = box;
   if (grip === 'move') {
-    const x = clamp(dx, -l, w - r);
-    const y = clamp(dy, -t, h - b);
+    const x = clamp(dx, view.l - l, view.r - r);
+    const y = clamp(dy, view.t - t, view.b - b);
     return { l: l + x, r: r + x, t: t + y, b: b + y };
   }
   return {
-    l: grip.includes('l') ? clamp(l + dx, 0, r - 1) : l,
-    r: grip.includes('r') ? clamp(r + dx, l + 1, w) : r,
-    t: grip.includes('t') ? clamp(t + dy, 0, b - 1) : t,
-    b: grip.includes('b') ? clamp(b + dy, t + 1, h) : b,
+    l: grip.includes('l') ? clamp(l + dx, view.l, r - 1) : l,
+    r: grip.includes('r') ? clamp(r + dx, l + 1, view.r) : r,
+    t: grip.includes('t') ? clamp(t + dy, view.t, b - 1) : t,
+    b: grip.includes('b') ? clamp(b + dy, t + 1, view.b) : b,
   };
 }
 
@@ -59,10 +77,12 @@ function Editor({ item, dial, onApply, manual, demo }) {
   const [url, setUrl] = useState('');
   const [turns, setTurns] = useState(item.crop?.turns || 0);
   const [box, setBox] = useState(item.crop?.box);
+  const [zoom, setZoom] = useState(null);
   const [sourceSize, setSourceSize] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const image = useRef(null);
+  const stage = useRef(null);
   const drag = useRef(null);
 
   useEffect(() => {
@@ -73,6 +93,10 @@ function Editor({ item, dial, onApply, manual, demo }) {
 
   const w = sourceSize?.[turns % 2];
   const h = sourceSize?.[1 - turns % 2];
+  // Меняется только видимая область. Рамка и JPEG хранят координаты оригинала.
+  const view = zoom || { l: 0, t: 0, r: w, b: h };
+  const viewWidth = view.r - view.l;
+  const viewHeight = view.b - view.t;
   const ready = Boolean(w && h && box);
   const small = ready && (box.r - box.l < 16 || box.b - box.t < 16);
   function loaded() {
@@ -82,8 +106,13 @@ function Editor({ item, dial, onApply, manual, demo }) {
   }
 
   function rotate() {
-    setBox({ l: h - box.b, t: box.l, r: h - box.t, b: box.r });
+    setBox(rotateBox(box, h));
+    if (zoom) setZoom(rotateBox(zoom, h));
     setTurns((turns + 1) % 4);
+  }
+
+  function toggleZoom() {
+    setZoom(zoom ? null : closeUp(box, w, h, stage.current.getBoundingClientRect()));
   }
 
   function begin(e) {
@@ -96,18 +125,19 @@ function Editor({ item, dial, onApply, manual, demo }) {
   function move(e) {
     const d = drag.current;
     if (!d || d.id !== e.pointerId || busy) return;
-    const sx = w / d.rect.width;
-    const sy = h / d.rect.height;
+    const sx = viewWidth / d.rect.width;
+    const sy = viewHeight / d.rect.height;
     const dx = Math.round((e.clientX - d.x) * sx);
     const dy = Math.round((e.clientY - d.y) * sy);
     if (d.grip) {
-      setBox(shift(d.box, d.grip, dx, dy, w, h));
+      setBox(shift(d.box, d.grip, dx, dy, view));
     } else {
-      const x = Math.round((d.x - d.rect.left) * sx);
-      const y = Math.round((d.y - d.rect.top) * sy);
-      if (Math.abs(dx) < 2 || Math.abs(dy) < 2) return;
-      setBox({ l: Math.max(0, x + Math.min(dx, 0)), t: Math.max(0, y + Math.min(dy, 0)),
-        r: Math.min(w, x + Math.max(dx, 0)), b: Math.min(h, y + Math.max(dy, 0)) });
+      const x = view.l + Math.round((d.x - d.rect.left) * sx);
+      const y = view.t + Math.round((d.y - d.rect.top) * sy);
+      const endX = clamp(x + dx, view.l, view.r);
+      const endY = clamp(y + dy, view.t, view.b);
+      if (Math.abs(endX - x) < 2 || Math.abs(endY - y) < 2) return;
+      setBox({ l: Math.min(x, endX), t: Math.min(y, endY), r: Math.max(x, endX), b: Math.max(y, endY) });
     }
   }
   function adjust(e) {
@@ -115,7 +145,7 @@ function Editor({ item, dial, onApply, manual, demo }) {
     if (!arrow || !e.target.dataset.grip || busy) return;
     e.preventDefault();
     const step = e.shiftKey ? 10 : 1;
-    setBox(shift(box, e.target.dataset.grip, arrow[0] * step, arrow[1] * step, w, h));
+    setBox(shift(box, e.target.dataset.grip, arrow[0] * step, arrow[1] * step, view));
   }
 
   async function apply() {
@@ -132,29 +162,33 @@ function Editor({ item, dial, onApply, manual, demo }) {
   }
 
   const position = ready ? {
-    left: box.l / w * 100 + '%', top: box.t / h * 100 + '%',
-    width: (box.r - box.l) / w * 100 + '%', height: (box.b - box.t) / h * 100 + '%',
+    left: (box.l - view.l) / viewWidth * 100 + '%', top: (box.t - view.t) / viewHeight * 100 + '%',
+    width: (box.r - box.l) / viewWidth * 100 + '%', height: (box.b - box.t) / viewHeight * 100 + '%',
   } : null;
   return (
     <div className="crop-editor">
-      <div className="crop-stage">
+      <div className="crop-stage" ref={stage}>
         {!ready && !error && <span role="status">Открываем фото…</span>}
         <div
           className="crop-photo"
-          style={ready ? { aspectRatio: w / h, width: 'min(100%, calc(var(--crop-height) * ' + w / h + '))' } : undefined}
+          style={ready ? {
+            aspectRatio: viewWidth / viewHeight,
+            width: 'min(100%, calc(var(--crop-height) * ' + viewWidth / viewHeight + '))',
+          } : undefined}
           onPointerDown={begin}
           onPointerMove={move}
           onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }}
           onKeyDown={adjust}
         >
-          {url && <img ref={image} src={url} alt="Исходный снимок счётчика" draggable={false}
+          {url && <div className="crop-source"><img ref={image} src={url} alt="Исходный снимок счётчика" draggable={false}
             onLoad={loaded}
             onError={() => setError('Не удалось открыть снимок. Проверьте формат файла.')}
             style={ready ? {
-              width: sourceSize[0] / w * 100 + '%', height: sourceSize[1] / h * 100 + '%',
+              left: (w / 2 - view.l) / viewWidth * 100 + '%', top: (h / 2 - view.t) / viewHeight * 100 + '%',
+              width: sourceSize[0] / viewWidth * 100 + '%', height: sourceSize[1] / viewHeight * 100 + '%',
               transform: 'translate(-50%, -50%) rotate(' + turns * 90 + 'deg)',
             } : { visibility: 'hidden' }}
-          />}
+          /></div>}
           {ready && <>
             <div className="crop-mask" aria-hidden="true"><div style={position} /></div>
             <div className="crop-box" style={position} role="group" tabIndex={0} data-grip="move"
@@ -168,15 +202,21 @@ function Editor({ item, dial, onApply, manual, demo }) {
         </div>
       </div>
       <div className="crop-tools">
-        <button type="button" className="link" disabled={!ready || busy} onClick={rotate}>
-          <RotateCw size={17} /> Повернуть
+        <button type="button" className="link crop-zoom" onClick={toggleZoom}
+          disabled={!ready || busy || (!zoom && (box.r - box.l === w || box.b - box.t === h))}>
+          {zoom ? <><ZoomOut size={18} /> Весь кадр</> : <><ZoomIn size={18} /> Приблизить</>}
         </button>
-        <button type="button" className="link" disabled={!ready || busy} onClick={() => {
+        <button type="button" className="link crop-icon" aria-label="Повернуть" title="Повернуть"
+          disabled={!ready || busy} onClick={rotate}>
+          <RotateCw size={18} /> <span>Повернуть</span>
+        </button>
+        <button type="button" className="link crop-icon" aria-label="Сбросить" title="Сбросить" disabled={!ready || busy} onClick={() => {
           setTurns(0);
+          setZoom(null);
           setBox(initialBox(...sourceSize, dial));
           setError('');
         }}>
-          <Undo2 size={17} /> Сбросить
+          <Undo2 size={18} /> <span>Сбросить</span>
         </button>
         {ready && <output id="crop-size">
           {box.r - box.l} × {box.b - box.t}

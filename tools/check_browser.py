@@ -514,6 +514,21 @@ def check_crop_handles(page):
     assert abs(moved["y"] + moved["height"] / 2 - desired_y) < 1.5
     assert abs(moved["height"] - after["height"]) < 1
     snap(page, "crop-small")
+    # Вблизи видны те же разряды. Видимый размер вырос, координаты для JPEG прежние.
+    dimensions = page.locator("#crop-size")
+    source = dimensions.text_content()
+    button(page, "Приблизить").click()
+    expect(button(page, "Весь кадр")).to_be_visible()
+    page.wait_for_function(
+        "width => document.querySelector('.crop-box').getBoundingClientRect().width > width * 1.2",
+        arg=moved["width"],
+    )
+    expect(dimensions).to_have_text(source)
+    snap(page, "crop-close")
+    button(page, "Весь кадр").click()
+    expect(button(page, "Приблизить")).to_be_visible()
+    expect(dimensions).to_have_text(source)
+    assert abs(box.bounding_box()["width"] - moved["width"]) < 1
     button(page, "Отмена").click()
     expect(box).to_have_count(0)
 

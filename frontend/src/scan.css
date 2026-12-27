@@ -374,18 +374,17 @@
   user-select: none;
   cursor: crosshair;
 }
-.crop-photo img {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  max-width: none;
-  pointer-events: none;
-}
+.crop-source,
 .crop-mask {
   position: absolute;
   inset: 0;
-  overflow: hidden;
   pointer-events: none;
+  overflow: hidden;
+  border-radius: 9px;
+}
+.crop-source img {
+  position: absolute;
+  max-width: none;
 }
 .crop-mask > div {
   position: absolute;
@@ -432,10 +431,14 @@
   gap: 16px;
 }
 .crop-tools .link {min-height: 44px;}
+.crop-icon {min-width: 44px;}
+.crop-zoom {justify-content: flex-start; min-width: 108px;}
 .crop-tools output {
   margin-left: auto;
   font-size: 13px;
   color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .crop-keys {
   display: none;
@@ -445,12 +448,39 @@
 .crop-tools {flex-wrap: wrap;}
 .crop-manual {font-weight: 600; color: var(--color-ink);}
 .crop-actions {justify-content: flex-end; gap: 10px; margin-top: 4px;}
+@media (max-width: 500px), (min-width: 520px) and (max-height: 480px) {
+  .crop-icon span {display: none;}
+  .crop-tools .link {font-size: 13px; gap: 5px;}
+  .crop-tools {gap: 0 4px;}
+  .crop-zoom {min-width: 101px;}
+  .crop-tools output {font-size: 12px;}
+}
 @media (max-width: 420px) {
   .crop-editor {font-size: 13px; gap: 8px;}
-  .crop-tools {gap: 0 12px;}
-  .crop-tools .link {font-size: 13px; gap: 5px;}
-  .crop-tools output {font-size: 12px;}
   .crop-actions .btn {padding: 0 12px; flex-grow: 1;}
+}
+@media (min-width: 520px) and (max-height: 480px) {
+  /* На телефоне в альбомном положении рамка и действия помещаются рядом. */
+  .crop-dialog > div:first-child {padding: 10px 16px 0;}
+  .crop-dialog > div:last-child {padding: 12px 16px 14px;}
+  .crop-editor {
+    grid-template-columns: minmax(0, 1fr) 220px;
+    align-items: center;
+    align-content: center;
+    gap: 5px 16px;
+    font-size: 13px;
+  }
+  .crop-editor > :not(.crop-stage) {grid-column: 2;}
+  .crop-editor > p {line-height: 1.35;}
+  .crop-stage {
+    --crop-height: clamp(182px, 96dvh - 118px, 355px);
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    min-height: var(--crop-height);
+  }
+  .crop-tools {justify-content: space-between;}
+  .crop-tools output {margin: 0; width: 100%;}
+  .crop-actions .btn {padding: 0 10px; flex-grow: 1; font-size: 13px;}
 }
 .zoom-photo {
   position: fixed;
