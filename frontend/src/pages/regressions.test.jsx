@@ -32,8 +32,6 @@ it('shows both the consumption spike and the time between readings in the route'
 });
 
 it('selects only the requested reading in a notification link', async () => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({width: 760, height: 280});
   const meter = await metersApi.get(1);
   const readings = await readingsApi.listForMeter(1);
   const target = readings.at(-1);

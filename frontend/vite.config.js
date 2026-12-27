@@ -14,6 +14,9 @@ export default defineConfig(({ command, mode }) => {
     build: {
       rollupOptions: {
         output: {
+          // Браузер загружает React при входе и может сохранять его между
+          // выпусками. Для первого перехода в историю сеть уже не нужна.
+          manualChunks: { react: ['react', 'react-dom/client', 'react-router-dom'] },
           assetFileNames: (asset) =>
             asset.names.includes('eng.traineddata.gz')
               ? 'assets/ocr-[hash]/[name][extname]'

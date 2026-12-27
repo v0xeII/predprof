@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster, toast } from 'sonner';
 import { isDemo, authApi, metersApi, readingsApi, notificationsApi, adminApi } from './api/client';
@@ -9,8 +9,7 @@ import DashboardPage from './pages/DashboardPage';
 import ScanPage from './pages/ScanPage';
 import MetersPage from './pages/MetersPage';
 import AdminPage from './pages/AdminPage';
-
-const MeterHistoryPage = lazy(() => import('./pages/MeterHistoryPage'));
+import MeterHistoryPage from './pages/MeterHistoryPage';
 
 function AppShell() {
   const [user, setUser] = useState(null);
@@ -191,15 +190,13 @@ function Workspace({ user, setUser }) {
         <Route
           path="/history"
           element={
-            <Suspense fallback={<p role="status">Загружаем историю…</p>}>
-              <MeterHistoryPage
-                meters={meters}
-                archive={archive}
-                readings={readings}
-                settings={settings}
-                onDataChanged={loadWorkspaceData}
-              />
-            </Suspense>
+            <MeterHistoryPage
+              meters={meters}
+              archive={archive}
+              readings={readings}
+              settings={settings}
+              onDataChanged={loadWorkspaceData}
+            />
           }
         />
         <Route

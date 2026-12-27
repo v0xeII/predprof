@@ -198,7 +198,7 @@ def history_export(page, name, expected):
 
 
 def check_recovery(page, origin):
-    # Только здесь намеренно имитируем сетевой сбой. Дальше нужен настоящий API.
+    # Только первый запрос подменяем ошибкой. Дальше нужен настоящий API.
     def offline(route):
         expect(page.get_by_text("Проверяем вход…")).to_be_visible()
         snap(page, "loading")
@@ -276,6 +276,23 @@ def check_history(page):
     page.get_by_role("img", name="Динамика потребления").wait_for()
     page.locator(".consumption-chart svg").first.wait_for()
     snap(page, "history", full=True)
+    bars = page.get_by_role("button", name=re.compile("^Открыть замер"))
+    expect(bars).to_have_count(2)
+    expect(bars.first).to_have_accessible_name(re.compile(r"31\.01\.2026.*10,000 м³"))
+    expect(bars.last).to_have_accessible_name(re.compile(r"08\.03\.2026.*16,000 м³.*отклонение"))
+    bars.last.focus()
+    page.keyboard.press("ArrowLeft")
+    expect(bars.first).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(rows.nth(1)).to_be_focused()
+    expect(rows.nth(1)).to_have_attribute("aria-current", "true")
+    page.set_viewport_size({"width": 320, "height": 718})
+    bars.last.click()
+    expect(rows.first).to_be_focused()
+    expect(rows.first).to_be_in_viewport()
+    page.evaluate("window.scrollTo(0, 0)")
+    snap(page, "chart-mobile")
+    page.set_viewport_size(DESKTOP)
     button(page, "Открыть фото за 08.03.2026").click()
     photo = page.locator(".reading-image img")
     expect(photo).to_be_visible()
@@ -515,7 +532,13 @@ def walkthrough(directory, origin, admin_password):
             logout(page)
             profile(page, "meter.reader", password)
             check_directory(page)
+            # Страница уже открыта. Во время обновления сервера новые файлы JS
+            # могут быть недоступны. После записи должны остаться и таблица, и график.
+            page.route("**/assets/*.js", lambda route: route.abort())
             check_batch(page)
+            expect(page.locator(".history-data tbody tr")).to_have_count(3)
+            page.get_by_role("img", name="Динамика потребления").wait_for()
+            page.unroute("**/assets/*.js")
             check_history(page)
             check_dials_and_rejection(page)
             mobile = page_for(True)

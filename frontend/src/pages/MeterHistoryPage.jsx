@@ -1,17 +1,7 @@
 import { UnavailableMeter } from '../components/UnavailableMeter';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ReferenceLine,
-} from 'recharts';
+import { ConsumptionChart } from '../components/ConsumptionChart';
 import { Camera, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { ReadingPhoto, BillingAction } from '../components/ReadingActions';
@@ -71,16 +61,20 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
 
   const chartData = useMemo(() => {
     const asc = [...meterReadings].reverse();
+    const acrossYears = asc.length > 2 && formatRuDate(asc[1].reading_date).slice(-4)
+      !== formatRuDate(asc.at(-1).reading_date).slice(-4);
     return asc
       .slice(1)
       .map((r) => {
+        const fullDate = formatRuDate(r.reading_date);
         const isSpike = r.anomalies?.some((a) => a.anomaly_type === 'consumption_spike');
         const isPeriod = r.anomalies?.some(
           (a) => a.anomaly_type === 'period_too_short' || a.anomaly_type === 'period_too_long',
         );
         return {
-          date: formatRuDate(r.reading_date).slice(0, 5),
-          fullDate: formatRuDate(r.reading_date),
+          id: r.id,
+          date: acrossYears ? fullDate : fullDate.slice(0, 5),
+          fullDate,
           delta: r.consumption_delta,
           isSpike,
           isPeriod,
@@ -197,56 +191,10 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             {meterReadings.length < 2 ? 'Для графика расхода нужно минимум два показания.' : 'После сброса расход появится со следующим замером.'}
           </div>
         ) : (
-          <div className="consumption-chart" aria-label="Динамика потребления" role="img">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 20, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--color-border)" vertical={false} />
-                <XAxis
-                  dataKey="date"
-                  tick={{ fill: 'var(--color-muted)', fontSize: 12 }}
-                  axisLine={{ stroke: 'var(--color-border)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  width={72}
-                  tickFormatter={value => value.toLocaleString('ru-RU', { maximumFractionDigits: 6, notation: Math.abs(value) > 99999 ? 'compact' : 'standard' })}
-                  tick={{ fill: 'var(--color-muted)', fontSize: 12 }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip
-                  itemStyle={{ color: 'var(--color-ink)' }}
-                  cursor={{ fill: 'var(--color-subtle)' }}
-                  formatter={(value) => [`${formatRuNumber(value, dec)} ${unit}`, 'Расход']}
-                  labelFormatter={(_, payload) => payload?.[0]?.payload?.fullDate || ''}
-                  contentStyle={{
-                    backgroundColor: 'var(--color-surface)',
-                    border: '1px solid var(--color-border)',
-                    borderRadius: '8px',
-                    boxShadow: '0 8px 24px rgba(0,0,0,0.08)',
-                    fontSize: '13px',
-                  }}
-                />
-                {thresholdValue != null && (
-                  <ReferenceLine
-                    y={thresholdValue}
-                    ifOverflow="extendDomain"
-                    stroke="var(--color-warn)"
-                    strokeDasharray="4 4"
-                    strokeWidth={1.25}
-                  />
-                )}
-                <Bar dataKey="delta" radius={[7, 7, 0, 0]} maxBarSize={72} isAnimationActive={false}>
-                  {chartData.map((entry, index) => (
-                    <Cell
-                      key={`cell-${index}`}
-                      fill={entry.isSpike || entry.isPeriod ? '#db842e' : 'var(--color-chart)'}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <ConsumptionChart
+            key={meter.id} data={chartData} threshold={thresholdValue} decimals={dec} unit={unit}
+            selected={selected} onSelect={id => setSearchParams({ meterId: meter.id, readingId: id })}
+          />
         )}
         {chartData.some(row => row.delta != null) && (
           <div className="plot-key">
