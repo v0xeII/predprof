@@ -28,7 +28,13 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
       }
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+            // Сохраняем высоту вертикального потока до обрезки по рамке.
+            resizeMode: { ideal: 'none' },
+          },
           audio: false,
         });
         if (cancelled) return stop();

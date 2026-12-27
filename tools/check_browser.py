@@ -110,25 +110,26 @@ def temporary_server(directory, *, expected_receipts=1):
             thread.join(timeout=3)
 
 
-def camera_frame(filename, width, dial):
+def camera_frame(filename, width, dial, sensor=(1920, 1080)):
     panel = cv2.imdecode(np.frombuffer((PHOTOS / filename).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
-    frame = np.full((1080, 1920, 3), (155, 159, 152), np.uint8)
+    sw, sh = sensor
+    frame = np.full((sh, sw, 3), (155, 159, 152), np.uint8)
     height = round(width * panel.shape[0] / panel.shape[1])
     panel = cv2.resize(panel, (width, height), interpolation=cv2.INTER_AREA)
     # Цифры у водомера расположены чуть выше середины корпуса.
-    top = (1080 - height) // 2 + (0 if dial else round(height * .05))
-    left = (1920 - width) // 2
+    top = (sh - height) // 2 + (0 if dial else round(height * .05))
+    left = (sw - width) // 2
     frame[top:top + height, left:left + width] = panel
     return frame
 
 
-def camera_sample(directory, filename="water-100.jpg", *, width=480, dial=False):
+def camera_sample(directory, filename="water-100.jpg", *, width=480, dial=False, sensor=(1920, 1080)):
     # Chromium принимает такой файл вместо камеры через getUserMedia.
     path = directory / "meter.y4m"
-    frame = camera_frame(filename, width, dial)
+    frame = camera_frame(filename, width, dial, sensor)
     raw = cv2.cvtColor(frame, cv2.COLOR_BGR2YUV_I420).tobytes()
     with path.open("wb") as stream:
-        stream.write(b"YUV4MPEG2 W1920 H1080 F10:1 Ip A1:1 C420jpeg\n")
+        stream.write(f"YUV4MPEG2 W{sensor[0]} H{sensor[1]} F10:1 Ip A1:1 C420jpeg\n".encode("ascii"))
         for _ in range(3):
             stream.write(b"FRAME\n" + raw)
     return path

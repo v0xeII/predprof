@@ -1,4 +1,4 @@
-"""Проверка съёмки учебных шкал в четырёх размерах окна. Нужна сборка для API."""
+"""Проверка съёмки учебных шкал при разной ориентации экрана и камеры. Нужна сборка для API."""
 from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
@@ -20,9 +20,16 @@ SAMPLES = (
     ("glare", False, None),
     ("dial-boundary", True, None),
 )
-# Размеры окна и ширина прибора в потоке 1920 × 1080 для каждой ориентации.
+# Размеры окна, ширина приборов в кадре (барабаны и стрелки) и разрешение камеры.
 # В кадр входят все барабаны либо все циферблаты вместе с ободками.
-VIEWS = ((390, 844, 470, 370), (844, 390, 1460, 1140), (320, 620, 528, 412), (568, 320, 1600, 1250))
+VIEWS = (
+    (390, 844, 470, 370, (1920, 1080)),
+    (844, 390, 1460, 1140, (1920, 1080)),
+    (320, 620, 528, 412, (1920, 1080)),
+    (568, 320, 1600, 1250, (1920, 1080)),
+    (390, 844, 836, 658, (1080, 1920)),
+    (320, 620, 626, 488, (720, 1280)),
+)
 
 
 def prepare(pw, origin):
@@ -37,9 +44,10 @@ def prepare(pw, origin):
 
 
 def check(pw, directory, origin, storage, view, sample):
-    width, height, water_width, dial_width = view
+    width, height, water_width, dial_width, sensor = view
     key, dial, expected = sample
-    video = camera_sample(directory, key + ".jpg", width=dial_width if dial else water_width, dial=dial)
+    video = camera_sample(directory, key + ".jpg", width=dial_width if dial else water_width,
+                          dial=dial, sensor=sensor)
     with pw.chromium.launch(args=[
         "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
         f"--use-file-for-fake-video-capture={video}",
@@ -57,6 +65,8 @@ def check(pw, directory, origin, storage, view, sample):
         expect(shutter).to_be_enabled(timeout=15000)
         playback = page.locator("video")
         page.wait_for_function("document.querySelector('video').currentTime > 0.1")
+        sw, sh, cw, ch = playback.evaluate("v => [v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight]")
+        assert (sw, sh) == sensor, f"Браузер изменил размер потока с {sensor} до {(sw, sh)}"
         track = playback.evaluate_handle("video => video.srcObject.getVideoTracks()[0]")
         frame = page.locator(".camera-frame").bounding_box()
         assert shutter.bounding_box()["y"] >= frame["y"] + frame["height"], "Кнопка закрывает шкалу"
@@ -64,6 +74,11 @@ def check(pw, directory, origin, storage, view, sample):
             shutter.tap()
         assert response.value.status == 201
         page.wait_for_function("track => track.readyState === 'ended'", arg=track)
+        size = page.locator(".preview img").evaluate(
+            "async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight] }"
+        )
+        scale = min(sw / cw, sh / ch)
+        assert all(abs(n - frame[axis] * scale) <= .51 for n, axis in zip(size, ("width", "height"))), size
         field = page.locator("#reading-value")
         if expected is not None:
             expect(field).to_have_value(expected)
@@ -71,7 +86,8 @@ def check(pw, directory, origin, storage, view, sample):
             expect(page.locator(".result .notice")).to_be_visible()
             expect(field).to_have_value("")
         assert not errors, errors
-        print(f"{width} × {height}, {key} — {expected or 'ручная проверка'}", flush=True)
+        print(f"Окно {width} × {height}, камера {sw} × {sh}, JPEG {size[0]} × {size[1]}, "
+              f"{key} — {expected or 'ручная проверка'}", flush=True)
 
 
 def main():
