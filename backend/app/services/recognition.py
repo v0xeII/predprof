@@ -199,6 +199,54 @@ def _extra_window(engine, image, text, score, box, scale, serial):
     return _verify(engine, region, digits, min(score, confidence), scale)
 
 
+def _split_tenths(engine, image, rows, scale, serial):
+    """Детектор разделил крупный план на фрагменты. Число берём только с полного кадра."""
+    h, w = image.shape[:2]
+    count = scale.scale_digits + 1
+    if scale.decimal_digits != 1 or len(rows) < 2 or not 3 <= w / h <= 6:
+        return None
+    # На табло с отдельным красным окошком десятых проверяем, что разряды
+    # действительно лежат на одной строке и занимают центральную часть кадра.
+    red = cv2.subtract(image[:, :, 2], np.maximum(image[:, :, 0], image[:, :, 1])) > 35
+    if red[:, 3 * w // 4:].mean() < .05 or red[:, :w // 2].mean() > .02:
+        return None
+    confidence = min(score for _, score, _ in rows)
+    if confidence < MIN_CONFIDENCE:
+        return None
+    pieces = []
+    center = right = -1
+    for text, _, box in sorted(rows, key=lambda row: np.mean(row[2][:, 0])):
+        x, y = np.mean(box, axis=0)
+        # Края соседних рамок могут пересекаться. Центр одной внутри другой
+        # означает двойную детекцию одного участка.
+        if x <= right or box[:, 0].min() <= center or not text.isascii():
+            return None
+        if not .3 * h < y < .7 * h or np.ptp(box[:, 1]) < .2 * h:
+            return None
+        center, right = x, box[:, 0].max()
+        pieces.append(text)
+    if not max(4, count - 2) <= sum(map(len, pieces)) <= count or center < .6 * w:
+        return None
+
+    text, score = _line(engine, cv2.cvtColor(image, cv2.COLOR_BGR2GRAY))
+    if score < MIN_CONFIDENCE or len(text) != count + 1 or not re.fullmatch(r"[0-9]+[.,][0-9]", text):
+        return None
+    digits = text[:-2] + text[-1]
+    if digits == serial:
+        return None
+    # Пропуски детекции допустимы только между целыми фрагментами.
+    # У последнего фрагмента должна совпасть и крайняя цифра справа.
+    offset = 0
+    for piece in pieces:
+        index = digits.find(piece, offset)
+        if index < 0:
+            return Result(error=AMBIGUOUS)
+        offset = index + len(piece)
+    if not digits.endswith(pieces[-1]):
+        return Result(error=AMBIGUOUS)
+    return _verify(engine, image, text, min(score, confidence), scale)
+
+
 def _windows(engine, image, rows, scale, serial):
     count = scale.scale_digits + scale.decimal_digits
     matches = []
@@ -225,7 +273,9 @@ def _windows(engine, image, rows, scale, serial):
                 matches.append(Result(parse_digits(digits, scale), digits, confidence))
     if len(matches) > 1:
         return Result(error=AMBIGUOUS)
-    return matches[0] if matches else Result(error=UNCLEAR)
+    if matches:
+        return matches[0]
+    return _split_tenths(engine, image, rows, scale, serial) or Result(error=UNCLEAR)
 
 
 def recognize(image, scale: Scale) -> Result:
