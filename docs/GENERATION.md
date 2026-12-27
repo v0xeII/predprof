@@ -49,10 +49,11 @@ cat REVISION
 sha256sum backend/app/services/anomalies.py backend/app/services/exports.py frontend/src/pages/MetersPage.jsx
 ```
 
-Для проверки самого диспетчера из корня репозитория выполните
+Для [сверки обоих журналов](INSTALLATION.md#как-проверить-три-модуля) есть [отдельная команда](../tools/check_installation.py). Она не обращается к модели. Для проверки диспетчера и самой сверки из корня репозитория в Linux выполните
 
 ```sh
 python3 -B ops/generate_tests.py
+python3 -B tools/check_installation_tests.py
 ```
 
 [Эти тесты](../ops/generate_tests.py) работают локально без вызова модели. Они проверяют выбор модели, структуру событий CLI, обработку квоты, повтор задания и параметры изоляции. Для подтверждения реальной генерации нужен журнал запуска [установщика](INSTALLATION.md) на чистой ВМ.
