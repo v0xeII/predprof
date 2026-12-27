@@ -467,6 +467,57 @@ def open_scan(page, serial, *, camera=False):
         button(page, "Закрыть камеру").click()
 
 
+def check_crop_handles(page):
+    """Углы узкой рамки должны двигать выбранную границу, даже если ручки рядом."""
+    button(page, "Выделить шкалу").click()
+    box = page.locator(".crop-box")
+    expect(box).to_be_visible()
+    page.locator(".crop-dialog").evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
+    photo = page.locator(".crop-photo")
+    photo.scroll_into_view_if_needed()
+    frame = photo.bounding_box()
+
+    def drag(x, y, dx, dy):
+        bounds = box.bounding_box()
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y + dy, steps=4)
+        page.mouse.up()
+        # В WebKit React может перерисовать рамку уже после события pointerup.
+        page.wait_for_function("""old => {
+            const r = document.querySelector('.crop-box').getBoundingClientRect()
+            return Math.abs(r.y - old.y) > 1 || Math.abs(r.height - old.height) > 1
+        }""", arg=bounds)
+        page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+    # Начинаем выделение на свободном месте над исходной рамкой.
+    drag(frame["x"] + frame["width"] * .2, frame["y"] + frame["height"] * .19,
+         frame["width"] * .6, 15)
+    before = box.bounding_box()
+    assert 13 <= before["height"] <= 17, before
+    for grip in page.locator(".crop-grip").all():
+        # Учитываем реальную область попадания, включая перекрытие соседним углом.
+        assert grip.evaluate("""g => {
+            const r = g.getBoundingClientRect()
+            return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === g
+        }"""), grip.get_attribute("aria-label")
+    corner = page.locator('[data-grip="lt"]').bounding_box()
+    drag(corner["x"] + corner["width"] / 2, corner["y"] + corner["height"] / 2, -7, -11)
+    after = box.bounding_box()
+    assert abs(after["y"] - before["y"] + 11) < 1.5
+    assert abs(after["y"] + after["height"] - before["y"] - before["height"]) < 1.5
+    # Переносим рамку на табло, не меняя размеры выделения.
+    x, y = after["x"] + after["width"] / 2, after["y"] + after["height"] / 2
+    desired_y = frame["y"] + frame["height"] * .365
+    drag(x, y, 0, desired_y - y)
+    moved = box.bounding_box()
+    assert abs(moved["y"] + moved["height"] / 2 - desired_y) < 1.5
+    assert abs(moved["height"] - after["height"]) < 1
+    snap(page, "crop-small")
+    button(page, "Отмена").click()
+    expect(box).to_have_count(0)
+
+
 def check_transition(page):
     open_scan(page, "000200")
     field = page.locator("#reading-value")
@@ -493,6 +544,10 @@ def check_transition(page):
         snap(page, "digit-hint-dark" if value else "partial-dark")
         expect(hint).to_be_in_viewport()
         button(page, "Светлая тема").click()
+        if not value:
+            check_crop_handles(page)
+            expect(field).to_have_value("")
+            expect(hint).to_have_text(display)
         field.fill("90,306")
         expect(save).to_be_enabled()
         expect(hint).to_have_text(display)

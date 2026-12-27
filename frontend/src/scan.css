@@ -400,8 +400,9 @@
   position: absolute;
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
+  /* Снаружи оставляем 20 px для пальца. Внутри соседние углы делят рамку пополам. */
+  width: min(40px, 50% + 20px);
+  height: min(40px, 50% + 20px);
   border-radius: 50%;
 }
 .crop-grip::after {
