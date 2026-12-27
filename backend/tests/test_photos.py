@@ -108,6 +108,27 @@ def test_serial_number_is_not_a_reading(client, meter):
     assert upload(client).json()["recognized_value"] is None
 
 
+@pytest.mark.parametrize("barcode", [False, True])
+def test_unknown_serial_on_housing_is_not_a_reading(client, meter, barcode):
+    # Даже если в карточке временный номер, нельзя предлагать номер с корпуса.
+    frame = np.full((840, 960, 3), 234, np.uint8)
+    dark = (25, 30, 30)
+    cv2.circle(frame, (480, 420), 388, dark, 6)
+    if barcode:
+        for i in range(52):
+            x = 225 + 10 * i
+            cv2.rectangle(frame, (x, 95), (x + 2 + i % 5, 194), dark, -1)
+        cv2.putText(frame, "15823467", (222, 279), 0, 3.2, dark, 6, cv2.LINE_AA)
+    else:
+        cv2.putText(frame, "15823467", (355, 224), 0, 1.55, dark, 3, cv2.LINE_AA)
+    cv2.rectangle(frame, (158, 370), (799, 520), dark, 6)
+    cv2.putText(frame, "m3", (700, 600), 0, 1.4, dark, 4)
+    response = upload(client, cv2.imencode(".png", frame)[1].tobytes())
+    assert response.status_code == 201
+    result = response.json()
+    assert result["recognized_value"] is None and not result["ok"], result
+
+
 def test_photo_roundtrip(client, admin, meter, stub):
     response = upload(client)
     assert response.status_code == 201, response.text

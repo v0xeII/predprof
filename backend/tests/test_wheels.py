@@ -77,6 +77,34 @@ def test_rejects_two_displays_and_a_different_decimal_position():
     assert wheels.read_wheels(second, 5, 3)[0] == "09380172"
 
 
+def test_small_light_drum_under_a_warm_lamp():
+    # Освещение придаёт красноватый оттенок и целым разрядам.
+    matrix = cv2.getRotationMatrix2D((200, 150), 0, 0.4)
+    scene = cv2.warpAffine(counter(reverse=False), matrix, (400, 300), borderValue=(154, 145, 148))
+    scene = np.clip(scene * (0.48, 0.53, 1.02), 0, 255).astype(np.uint8)
+    result = recognize(scene, SCALE)
+    assert result.raw_digits == "00013486" and result.value == Decimal("13.486")
+
+
+def test_tiny_digits_need_a_closer_image():
+    matrix = cv2.getRotationMatrix2D((200, 150), -12, 0.34)
+    scene = cv2.warpAffine(counter(reverse=False), matrix, (400, 300), borderValue=(154, 145, 148))
+    assert wheels.read_wheels(scene, 5, 3) is None
+
+
+def test_readings_from_different_scales_must_agree(monkeypatch):
+    # Оба варианта по отдельности проходят все три проверки высоты рамки.
+    probabilities = np.zeros((3, 8, 100))
+    probabilities[:, :, 0] = 1.0
+    other = probabilities.copy()
+    other[:, -1, 0] = 0.0
+    other[:, -1, 10] = 1.0
+    monkeypatch.setattr(wheels, "_regions", lambda *_: [(1, 2), (3, 4)])
+    monkeypatch.setattr(wheels, "_probabilities",
+                        lambda gray, left, right, count: probabilities if left == 1 else other)
+    assert wheels.read_wheels(counter(), 5, 3) is None
+
+
 def test_rejects_serial_with_prefix_in_both_paths():
     scale = Scale("drum", 5, 3, "№ A-0001-3486", 1)
     assert recognize(counter(), scale).value is None

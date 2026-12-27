@@ -84,6 +84,36 @@ def _line(engine, gray):
     return output.txts[0].strip().translate(_WIDE), float(output.scores[0])
 
 
+def _looks_like_label(image, box):
+    """Мелкую маркировку и подписи штрихкода нельзя принимать по одному тексту."""
+    tl, tr, br, bl = np.asarray(box, dtype=np.float32)
+    width = max(np.linalg.norm(tr - tl), np.linalg.norm(br - bl))
+    height = max(np.linalg.norm(bl - tl), np.linalg.norm(br - tr))
+    short_side = min(image.shape[:2])
+    if width < .4 * short_side and height < .1 * short_side:
+        # Удалённое табло всё ещё можно подтвердить по сетке отдельных окошек.
+        return True
+
+    # Выпрямляем полосу над цифрами. У штрихкода много узких тёмных полос
+    # с одними и теми же границами на нескольких соседних горизонталях.
+    target = np.float32([[0, 64], [255, 64], [255, 96], [0, 96]])
+    transform = cv2.getPerspectiveTransform(np.float32(box), target)
+    top = cv2.warpPerspective(image, transform, (256, 64), borderMode=cv2.BORDER_CONSTANT)
+    gray = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY)
+    for y in range(0, 49, 8):
+        strip = gray[y:y + 16]
+        profile = strip.mean(axis=0)
+        dark, light = np.percentile(profile, [10, 90])
+        if light - dark < 35:
+            continue
+        threshold = (dark + light) / 2
+        ink = profile < threshold
+        bars = np.count_nonzero(ink[1:] & ~ink[:-1])
+        if bars >= 16 and ((strip < threshold) == ink).mean() > .83:
+            return True
+    return False
+
+
 def _check_positions(engine, binary, digits):
     # Проверяем отдельные цифры только при надёжном разделении ячеек.
     if not digits.isascii() or not digits.isdigit():
@@ -232,6 +262,8 @@ def _read_line(image, scale, serial):
         box = output.boxes[i] if getattr(output, "boxes", None) is not None else None
         row = (text, float(output.scores[i]), box)
         if parse_digits(text, scale) is not None:
+            if box is not None and text.isdecimal() and _looks_like_label(image, box):
+                continue
             candidates.append(row)
         elif box is not None and text.isdecimal():
             windows.append(row)

@@ -125,13 +125,11 @@ def _complete(heat, left, right, count, decimals):
     return True
 
 
-def _locate(image, count, decimals):
-    # Объединяем карты центров до поиска ряда, чтобы не зависеть от масштаба фото.
-    size = max(image.shape[:2])
-    ratio = min(1.0, 560 / size)
-    small = cv2.resize(image, None, fx=ratio, fy=ratio, interpolation=cv2.INTER_AREA) if ratio < 1 else image
-    maps = [_centers(small, side) for side in (256, 352, 448, 576)]
-    heat = cv2.GaussianBlur(np.mean(maps, axis=0), (5, 5), 1.0)
+class _MultipleRows(Exception):
+    """На кадре несколько разных шкал."""
+
+
+def _locate(heat, count, decimals):
     matches = sorted(_candidates(heat, count, decimals), key=lambda hit: -hit[0])
     if not matches:
         return None
@@ -140,16 +138,43 @@ def _locate(image, count, decimals):
     aligned = [(left, right)]
     for other, a, b in matches[1:]:
         # Два разных табло или равноправные варианты разметки.
-        if np.linalg.norm(left + right - a - b) > 2.5 * pitch or (
-            rank - other < 0.06 and max(np.linalg.norm(left - a), np.linalg.norm(right - b)) > 0.55 * pitch
-        ):
+        if np.linalg.norm(left + right - a - b) > 2.5 * pitch:
+            raise _MultipleRows
+        if rank - other < 0.06 and max(np.linalg.norm(left - a), np.linalg.norm(right - b)) > 0.55 * pitch:
             return None
         if rank - other < 0.08 and max(np.linalg.norm(left - a), np.linalg.norm(right - b)) < 0.75 * pitch:
             aligned.append((a, b))
     endpoints = _align(heat, *np.mean(aligned, axis=0), count)
     if endpoints is not None and _complete(heat, *endpoints, count, decimals):
-        return endpoints[0] / ratio, endpoints[1] / ratio
+        return endpoints
     return None
+
+
+def _regions(image, count, decimals):
+    ratio = min(1.0, 560 / max(image.shape[:2]))
+    small = cv2.resize(image, None, fx=ratio, fy=ratio, interpolation=cv2.INTER_AREA) if ratio < 1 else image
+    # При тёплом освещении нейтральные ячейки тоже могут выглядеть красными.
+    # Выравнивание белого используется только для поиска, цифры читаются с оригинала.
+    light = np.percentile(small[::5, ::5], 92, axis=(0, 1))
+    gain = np.clip(222 / (light + 1), 0.70, 2.4).astype(np.float32)
+    corrected = np.clip(small * gain, 0, 255).astype(np.uint8)
+    maps = [_centers(corrected, side) for side in (192, 256, 352, 448, 576, 720)]
+    regions = []
+    # Объединяем карты центров для обычного, близкого и удалённого счётчика.
+    for views in (maps[1:5], maps[:3], maps[3:]):
+        heat = cv2.GaussianBlur(np.mean(views, axis=0), (5, 5), 1.0)
+        endpoints = _locate(heat, count, decimals)
+        if endpoints is None:
+            continue
+        if np.linalg.norm(endpoints[1] - endpoints[0]) < 11 * ratio * count:
+            # При меньшем шаге в исходном кадре расходятся даже чтения 0 и 8.
+            continue
+        if regions:
+            pitch = np.linalg.norm(regions[0][1] - regions[0][0]) / count
+            if max(np.linalg.norm(a - b) for a, b in zip(endpoints, regions[0])) > 0.5 * pitch:
+                raise _MultipleRows
+        regions.append(endpoints)
+    return [(left / ratio, right / ratio) for left, right in regions]
 
 
 def _normalize(batch):
@@ -207,8 +232,19 @@ def read_wheels(image, whole, decimals):
     if np.count_nonzero(red > 15) < 40:
         return None
     count = whole + decimals
-    region = _locate(image, count, decimals)
-    if region is None:
+    try:
+        regions = _regions(image, count, decimals)
+    except _MultipleRows:
         return None
-    probs = _probabilities(image.min(axis=2), *region, count)
-    return _consensus(probs) if probs is not None else None
+    if not regions:
+        return None
+    gray = image.min(axis=2)
+    answers = []
+    for region in regions:
+        probs = _probabilities(gray, *region, count)
+        answer = _consensus(probs) if probs is not None else None
+        if answer:
+            answers.append(answer)
+    if len({digits for digits, _ in answers}) != 1:
+        return None
+    return min(answers, key=lambda answer: answer[1])
