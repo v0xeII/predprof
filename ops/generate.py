@@ -257,12 +257,32 @@ def check_contract(build, job):
     return count.group(1)
 
 
-def generate(options, job, models, log):
+@dataclass
+class QuotaPauses:
+    """Вся сборка может ждать столько раз, сколько в ней заданий."""
+
+    remaining: int
+
+    def wait(self, job, seconds, log):
+        delay = min(seconds + 1, MAX_QUOTA_WAIT)
+        retry = datetime.fromtimestamp(math.ceil(time.time()) + seconds, timezone.utc)
+        log(f"Повтор разрешён после {retry.isoformat(timespec='seconds')}.")
+        if seconds > MAX_QUOTA_WAIT:
+            raise RuntimeError("Квота недоступна более двух часов. Повторите установку позже.")
+        if not self.remaining:
+            raise RuntimeError(f"Повторный отказ по квоте для {job.skill}. Все паузы использованы.")
+        self.remaining -= 1
+        log(f"Ожидаем сброса квоты. Продолжим автоматически через {delay} с. Осталось пауз {self.remaining}.")
+        time.sleep(delay)
+
+
+def generate(options, job, models, log, *, pauses=None):
     before = manifest(options.build)
     target = options.build / job.target
     prompt = (options.source / "prompts" / f"{job.skill}.md").read_text(encoding="utf-8")
     reason = ""
-    waited = False
+    if pauses is None:
+        pauses = QuotaPauses(1)
     attempt = 1
     while attempt <= 2:
         model = models[0]
@@ -303,15 +323,7 @@ def generate(options, job, models, log):
         if wrote:
             target.unlink()
         if isinstance(failure, Unavailable) and failure.wait:
-            retry = datetime.fromtimestamp(math.ceil(time.time()) + failure.wait, timezone.utc)
-            log(f"Повтор разрешён после {retry.isoformat(timespec='seconds')}.")
-            if failure.wait > MAX_QUOTA_WAIT:
-                raise RuntimeError("Квота недоступна более двух часов. Повторите установку позже.")
-            if waited:
-                raise RuntimeError(f"Повторный отказ по квоте для {job.skill}. Повторите установку позже.")
-            log("Ожидаем сброса квоты. Номер попытки не меняется.")
-            waited = True
-            time.sleep(min(failure.wait + 1, MAX_QUOTA_WAIT))
+            pauses.wait(job, failure.wait, log)
             continue
         if attempt == 2:
             raise RuntimeError(f"Две неудачные попытки {job.skill}. Установка прервана.")
@@ -321,6 +333,12 @@ def generate(options, job, models, log):
         else:
             reason = "\nПредыдущая попытка не прошла проверку. " + str(failure)
         attempt += 1
+
+
+def generate_modules(options, models, log):
+    pauses = QuotaPauses(len(JOBS))
+    for job in JOBS:
+        generate(options, job, models, log, pauses=pauses)
 
 
 def main():
@@ -351,8 +369,7 @@ def main():
                 raise RuntimeError("Ожидается OpenCode 2.5.1 в рабочем окружении bubblewrap.")
             log("OpenCode 2.5.1 запущен в изолированном профиле.")
             models = models_for(options)
-            for job in JOBS:
-                generate(options, job, models, log)
+            generate_modules(options, models, log)
             log("Все три модуля прошли проверки. Можно начинать полную сборку.")
         except RuntimeError as error:
             log(str(error))

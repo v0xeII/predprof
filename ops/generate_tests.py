@@ -167,6 +167,35 @@ class Protocol(unittest.TestCase):
             request.assert_called_once()
             pause.assert_not_called()
 
+    def test_batch_shares_three_quota_pauses_across_modules(self):
+        def quota(ms):
+            return events({"type": "error", "error": {"status": 429, "retryAfterMs": ms}}, status=1)
+
+        # На чистой Debian провайдер перенёс срок на первом же задании.
+        bad = events(loaded(), text("invalid module"))
+        good = events(loaded(), text("def analyze(readings, settings): return []"))
+        replies = [quota(3919000), quota(4158000), bad, good, quota(3000), quota(4000)]
+        messages = []
+        with tempfile.TemporaryDirectory() as work:
+            options = Namespace(build=Path(work), source=Path(__file__).resolve().parents[1])
+            target = options.build / JOBS[0].target
+            target.parent.mkdir(parents=True)
+            with patch.object(generate, "cli", side_effect=replies) as request, \
+                    patch.object(generate, "check_contract", return_value="10") as tests, \
+                    patch.object(generate.time, "sleep") as pause:
+                with self.assertRaisesRegex(RuntimeError, "Повторный отказ"):
+                    generate.generate_modules(options, list(MODELS), messages.append)
+            tests.assert_called_once_with(options.build, JOBS[0])
+            self.assertTrue(target.is_file())
+            self.assertFalse((options.build / JOBS[1].target).exists())
+            self.assertFalse((options.build / JOBS[2].target).exists())
+        self.assertEqual([call.args[0] for call in pause.call_args_list], [3920, 4159, 4])
+        self.assertEqual([call.args[2] for call in request.call_args_list], [MODELS[0]] * 6)
+        self.assertIn("Ошибка синтаксиса", request.call_args_list[3].args[-1][-1])
+        self.assertEqual(sum("Повтор разрешён после" in line for line in messages), 4)
+        self.assertEqual(sum("попытка 1/2" in line for line in messages), 5)
+        self.assertEqual(sum("попытка 2/2" in line for line in messages), 1)
+
     def test_respect_pending_quota_on_cli_timeout(self):
         partial = events({"type": "retry", "nextRetryAt": 104500, "error": {"type": "provider.free-limit"}})
         timeout = subprocess.TimeoutExpired(["test"], timeout=300, output=partial.stdout)
