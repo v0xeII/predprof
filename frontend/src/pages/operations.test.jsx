@@ -76,6 +76,7 @@ it.each([
     const hint = await screen.findByRole('img', { name: /Разряды слева направо/ });
     expect(hint.textContent).toBe(display);
     expect(hint.querySelector('mark').textContent).toBe(mark);
+    expect(screen.getByText(/^Сверьте все цифры/)).toBeTruthy();
     expect(screen.queryByText(/уверенность/)).toBeNull();
     const field = screen.getByLabelText('Показание, м³');
     expect(field.value).toBe(value);

@@ -68,11 +68,11 @@ function DigitHint({ item, whole }) {
   const digits = item.ok ? item.raw_digits : mask;
   const positions = [...mask].flatMap((digit, i) => digit === '?' ? [i + 1] : []);
   const spoken = [...digits].map(digit => digit === '?' ? 'неясно' : digit).join(', ');
-  const check = positions.length === 1 ? 'Проверьте позицию ' : 'Проверьте позиции ';
-  const label = 'Разряды слева направо. ' + spoken + '. ' + check + positions.join(', ');
+  const marked = positions.length === 1 ? 'Отмечена позиция ' : 'Отмечены позиции ';
+  const label = 'Разряды слева направо. ' + spoken + '. ' + marked + positions.join(', ');
   const message = positions.length === 1
-    ? 'Сверьте подчёркнутую цифру по фото.'
-    : 'Сверьте подчёркнутые цифры по фото.';
+    ? 'Сверьте все цифры по фото, особенно подчёркнутую.'
+    : 'Сверьте все цифры по фото, особенно подчёркнутые.';
   return (
     <div className="digit-hint">
       <span className="hint-value" role="img" aria-label={label}>
@@ -83,7 +83,7 @@ function DigitHint({ item, whole }) {
           </span>
         ))}
       </span>
-      <span>{item.ok ? message : 'Сверьте разряды со знаком «?» и введите показание целиком.'}</span>
+      <span>{item.ok ? message : 'Сверьте все цифры по фото и введите показание целиком.'}</span>
     </div>
   );
 }

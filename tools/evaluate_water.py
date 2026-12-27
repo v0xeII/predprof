@@ -66,6 +66,25 @@ def evaluate(archive, start, count):
         yield index, sample_id, expected, result.value, verdict, result.confidence, elapsed, result.digit_hint
 
 
+def review_hint(stats, verdict, expected, hint):
+    """Сравниваем только видимые разряды. Вопросительные знаки не считаем верными цифрами."""
+    if not hint:
+        return
+    stats[verdict] += 1
+    digits = f"{expected:09.3f}".replace(".", "")
+    if len(digits) != len(hint) or not digits.isdigit():
+        stats["other_scale"] += 1
+        return
+    shown = [(digit, ref) for digit, ref in zip(hint, digits) if digit != "?"]
+    errors = sum(digit != ref for digit, ref in shown)
+    if verdict == "manual":
+        stats["shown"] += len(shown)
+        stats["errors"] += errors
+        stats["all_shown_match"] += int(errors == 0)
+    if verdict == "mismatch" and not errors:
+        stats["all_errors_marked"] += 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path, help="Оригинальный ZIP с Kaggle")
@@ -87,8 +106,7 @@ def main():
             for record in evaluate(source, args.start, args.count):
                 writer.writerow(record)
                 totals[record[4]] += 1
-                if record[7]:
-                    hints[record[4]] += 1
+                review_hint(hints, record[4], record[2], record[7])
                 if totals.total() % 25 == 0:
                     out.flush()
                     print(f"Проверено {totals.total()} фото. {dict(totals)}", flush=True)
@@ -99,8 +117,16 @@ def main():
         for reason, n in totals.items():
             if reason not in {"match", "manual", "mismatch"}:
                 print(f"Пропущено {n} по причине {reason}")
-        print(f"Подсказки для ручного ввода на {hints['manual']} снимках. Сверка отдельных цифр предложена "
-              f"для {hints['match']} совпадений и {hints['mismatch']} расхождений.")
+        print(f"Снимков с подсказкой для ручного ввода — {hints['manual']}. "
+              f"Среди ответов с подсветкой разрядов верных — {hints['match']}, ошибочных — {hints['mismatch']}.")
+        if hints["other_scale"]:
+            print(f"Пропущено при сверке цифр из-за другой разрядности — {hints['other_scale']}.")
+        if hints["manual"]:
+            print(f"Цифр в частичных подсказках — {hints['shown']}, из них ошибочных — {hints['errors']}. "
+                  f"Подсказок без ошибок в показанных цифрах — {hints['all_shown_match']}.")
+        if totals["mismatch"]:
+            print(f"Ошибочных ответов, где отмечены все несовпавшие разряды, — "
+                  f"{hints['all_errors_marked']} из {totals['mismatch']}.")
 
 
 if __name__ == "__main__":
