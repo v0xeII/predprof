@@ -68,6 +68,28 @@ def test_rejects_two_displays_and_a_different_decimal_position():
     assert wheels.read_wheels(second, 5, 3)[0] == "09380172"
 
 
+@pytest.mark.parametrize("whole,decimal", [(5, 2), (4, 3)])
+@pytest.mark.parametrize("turns", range(4))
+def test_visible_neighbour_must_not_be_cut_off_by_a_second_search(whole, decimal, turns):
+    scene = np.rot90(counter("03242812"), turns).copy()
+    assert wheels.read_wheels(scene, whole, decimal) is None
+
+
+@pytest.mark.parametrize("text,angle,zoom,high,turns", [
+    ("26618180", 5.93463, 0.943462, True, 2),
+    ("67718535", -1.33922, 0.978786, False, 0),
+])
+def test_tilted_display_keeps_the_first_window(text, angle, zoom, high, turns):
+    scene = counter(text, reverse=False)
+    if high:
+        scene[91:147] = cv2.resize(scene[91:127], (400, 56))
+    matrix = cv2.getRotationMatrix2D((200, 150), angle, zoom)
+    frame = cv2.warpAffine(scene, matrix, (400, 300), borderValue=(198, 198, 195))
+    image = np.rot90(frame, turns).copy()
+    assert wheels.read_wheels(image, 5, 3).digits == text
+    assert wheels.read_wheels(image, 4, 3) is None
+
+
 def test_small_light_drum_under_a_warm_lamp():
     # Освещение придаёт красноватый оттенок и целым разрядам.
     matrix = cv2.getRotationMatrix2D((200, 150), 0, 0.4)
@@ -85,10 +107,76 @@ def test_faint_drum_behind_hazy_glass():
     assert result.raw_digits == "00013486" and result.value == Decimal("13.486")
 
 
+@pytest.mark.parametrize("zoom,contrast", [(0.9, 0.65), (0.42, 1.0)])
+def test_faded_red_digits_keep_the_decimal_boundary(zoom, contrast):
+    matrix = cv2.getRotationMatrix2D((200, 150), 0, zoom)
+    scene = cv2.warpAffine(counter(reverse=False), matrix, (400, 300), borderValue=(198, 198, 195))
+    scene = scene.astype(np.float32)
+    scene[:, :, 2] -= (scene[:, :, 2] - scene[:, :, 1]) * 0.72
+    scene = np.clip((scene - 110) * contrast + 128, 0, 255).astype(np.uint8)
+    before = scene.copy()
+    answer = wheels.read_wheels(scene, 5, 3)
+    assert answer and answer.digits == "00013486"
+    assert np.array_equal(before, scene)
+    assert wheels.read_wheels(scene, 6, 2) is None
+
+
 def test_tiny_digits_need_a_closer_image():
     matrix = cv2.getRotationMatrix2D((200, 150), -12, 0.34)
     scene = cv2.warpAffine(counter(reverse=False), matrix, (400, 300), borderValue=(154, 145, 148))
     assert wheels.read_wheels(scene, 5, 3) is None
+
+
+@pytest.mark.parametrize("digits,height", [("00013486", 52), ("21356408", 60), ("00345921", 56)])
+def test_tall_drum_preserves_every_digit(digits, height):
+    scene = counter(digits, reverse=False)
+    scene[91:91 + height] = cv2.resize(scene[91:127], (400, height))
+    result = recognize(scene, SCALE)
+    assert result.raw_digits == digits and result.value == Decimal(digits) / 1000
+    assert result.error is None
+
+
+@pytest.mark.parametrize("reason", ["height", "width", "axis", "missing", "prior", "middle", "new_middle"])
+def test_tall_drum_needs_every_crop_and_no_conflict(monkeypatch, reason):
+    # У первого чтения спорный последний разряд. Все остальные видны чётко.
+    original = np.zeros((3, 8, 100))
+    original[:, :, 0] = 1
+    original[:, -1, [0, 10]] = (0.6, 0.4)
+    if reason == "prior":
+        original[:, 1, [0, 10]] = (0.1, 0.9)
+    if reason == "middle":
+        original[:, 2, [0, 4]] = (0, 1)
+
+    def sample(gray, left, right, count, pitch):
+        probs = np.zeros((3, count, 100))
+        probs[:, :, 0] = 1
+        if reason == "new_middle":
+            probs[:, 2, [0, 4]] = (0, 1)
+        if reason == "axis" and left == 3:
+            probs[:, 4, [0, 10]] = (0, 1)
+        if left == 3 and pitch == 44:
+            if reason == "missing":
+                return None
+            if reason == "width":
+                probs[:, 5, [0, 10]] = (0, 1)
+            if reason == "height":
+                probs[-1, 6, [0, 10]] = (0, 1)
+        return probs
+
+    monkeypatch.setattr(wheels, "_probabilities", sample)
+    assert wheels._tall_reading(None, [(1, 2), (3, 4)], 8, [original, original]) is None
+
+
+def test_tall_drum_keeps_the_transition_from_the_first_reading(monkeypatch):
+    original = np.zeros((3, 8, 100))
+    original[:, :, 0] = 1
+    original[:, 1, [0, 10]] = (0.6, 0.4)
+    original[:, 7, [0, 3]] = (0, 1)
+    certain = np.zeros_like(original)
+    certain[:, :, 0] = 1
+    monkeypatch.setattr(wheels, "_probabilities", lambda *_: certain)
+    observed = wheels._tall_reading(None, [(1, 2)], 8, [original])
+    assert observed == wheels.WheelReading("00000000", 1.0, "0000000?")
 
 
 def test_readings_from_different_scales_must_agree(monkeypatch):

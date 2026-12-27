@@ -112,13 +112,17 @@ def _align(heat, left, right, count):
     return origin, origin + direction * count
 
 
+def _window(heat, center, radius):
+    x, y = np.rint(center).astype(int)
+    return heat[max(0, y - radius) : max(0, y + radius + 1), max(0, x - radius) : max(0, x + radius + 1)]
+
+
 def _complete(heat, left, right, count, decimals):
     """По уточнённой оси проверяем наличие всех окошек, границы цвета и отсутствие лишних."""
     step = (right - left) / count
     radius = round(np.linalg.norm(step) * 0.24)
     for k in range(-1, count + 1):
-        x, y = np.rint(left + step * (k + 0.5)).astype(int)
-        patch = heat[max(0, y - radius) : max(0, y + radius + 1), max(0, x - radius) : max(0, x + radius + 1)]
+        patch = _window(heat, left + step * (k + 0.5), radius)
         peak = patch.sum(axis=2).max(initial=0)
         if k in (-1, count):
             if peak >= 0.5:
@@ -132,8 +136,8 @@ def _complete(heat, left, right, count, decimals):
     return True
 
 
-class _MultipleRows(Exception):
-    """На кадре несколько разных шкал."""
+class _UnclearLayout(Exception):
+    """Несколько шкал или число окошек не совпадает с настройкой прибора."""
 
 
 def _locate(heat, count, decimals):
@@ -146,7 +150,7 @@ def _locate(heat, count, decimals):
     for other, a, b in matches[1:]:
         # Два разных табло или равноправные варианты разметки.
         if np.linalg.norm(left + right - a - b) > 2.5 * pitch:
-            raise _MultipleRows
+            raise _UnclearLayout
         if rank - other < 0.06 and max(np.linalg.norm(left - a), np.linalg.norm(right - b)) > 0.55 * pitch:
             return None
         if rank - other < 0.08 and max(np.linalg.norm(left - a), np.linalg.norm(right - b)) < 0.75 * pitch:
@@ -174,25 +178,63 @@ def _regions(image, count, decimals):
     high = cv2.subtract(corrected, cv2.GaussianBlur(corrected, (33, 33), 8), dtype=cv2.CV_32F)
     high[:, :, 2] += 0.5 * (high[:, :, 2] - high[:, :, 1])
     local = np.clip(0.45 * corrected.astype(np.float32) + 80 + 1.15 * high, 0, 255).astype(np.uint8)
-    return _views(local, ratio, count, decimals)
+    regions = _views(local, ratio, count, decimals)
+    if regions:
+        return regions
+
+    # На выцветшей шкале отделяем красные штрихи от общего оттенка стекла.
+    # Эта копия нужна только детектору. Барабаны по-прежнему читаем с оригинала.
+    return _views(_faded_red(corrected), ratio, count, decimals)
+
+
+def _faded_red(corrected):
+    light = corrected.min(axis=2).astype(np.float32)
+    background = cv2.GaussianBlur(light, (51, 51), 12)
+    contrast = 162 + 0.26 * (background - 162) + 1.4 * (light - background)
+    delta = cv2.subtract(corrected[:, :, 2], corrected[:, :, 1], dtype=cv2.CV_32F)
+    tint = cv2.GaussianBlur(delta, (61, 61), 19)
+    strength = cv2.GaussianBlur(np.abs(delta), (47, 47), 12)
+    red = np.maximum(0, delta - 0.8 * tint - 4) * 65 / (strength + 16)
+    return np.clip(np.stack([contrast, contrast, contrast + red], axis=2), 0, 255).astype(np.uint8)
+
+
+def _extra_cell(heats, left, right, count, decimals):
+    """Лишнее окошко видно на двух картах или в составе целого более длинного ряда."""
+    step = (right - left) / count
+    radius = round(np.linalg.norm(step) * 0.24)
+    for center, start, end, extra in (
+        (left - step / 2, left - step, right, 0),
+        (right + step / 2, left, right + step, 1),
+    ):
+        votes = 0
+        for heat in heats:
+            if _window(heat, center, radius).sum(axis=2).max(initial=0) < 0.5:
+                continue
+            votes += 1
+            if votes >= 2 or _complete(heat, start, end, count + 1, decimals + extra):
+                return True
+    return False
 
 
 def _views(corrected, ratio, count, decimals):
     maps = [_centers(corrected, side) for side in (192, 256, 352, 448, 576, 720)]
     regions = []
     # Объединяем карты центров для обычного, близкого и удалённого счётчика.
-    for views in (maps[1:5], maps[:3], maps[3:]):
-        heat = cv2.GaussianBlur(np.mean(views, axis=0), (5, 5), 1.0)
+    groups = (maps[1:5], maps[:3], maps[3:])
+    heats = [cv2.GaussianBlur(np.mean(group, axis=0), (5, 5), 1.0) for group in groups]
+    for heat in heats:
         endpoints = _locate(heat, count, decimals)
         if endpoints is None:
             continue
         if np.linalg.norm(endpoints[1] - endpoints[0]) < 11 * ratio * count:
             # При меньшем шаге в исходном кадре расходятся даже чтения 0 и 8.
             continue
+        if _extra_cell(heats, *endpoints, count, decimals):
+            raise _UnclearLayout
         if regions:
             pitch = np.linalg.norm(regions[0][1] - regions[0][0]) / count
             if max(np.linalg.norm(a - b) for a, b in zip(endpoints, regions[0])) > 0.5 * pitch:
-                raise _MultipleRows
+                raise _UnclearLayout
         regions.append(endpoints)
     return [(left / ratio, right / ratio) for left, right in regions]
 
@@ -202,19 +244,23 @@ def _normalize(batch):
     return np.clip((batch - lo) / np.maximum(hi - lo, 1), 0, 1).astype(np.float32)[:, None]
 
 
-def _probabilities(gray, left, right, count):
+def _probabilities(gray, left, right, count, pitch=32):
     # VisionState читает отдельный барабан и тот же разряд с половинками соседних.
     # Меняем высоту рамки и проверяем, остаётся ли одна и та же цифра на каждом месте.
     step = (right - left) / count
-    target = np.float32([[16, 0], [16, 47], [16 + 32 * count, 0]])
+    # Шаг между центрами на выпрямленной полосе. При шаге больше 32
+    # в ячейку шириной 32 попадёт меньше перегородок между барабанами.
+    pad = (64 - pitch) // 2
+    target = np.float32([[pad, 0], [pad, 47], [pad + pitch * count, 0]])
+    heights = (1.12, 1.35, 1.60) if pitch == 32 else (1.5, 1.8, 2.1)
     crops = []
-    for height in (1.12, 1.35, 1.60):
+    for height in heights:
         up = np.array([step[1], -step[0]]) * height * 0.5
         src = np.float32([left + up, left - up, right + up])
         line = cv2.warpAffine(
-            gray, cv2.getAffineTransform(src, target), (32 * (count + 1), 48), borderMode=cv2.BORDER_REPLICATE
+            gray, cv2.getAffineTransform(src, target), (pitch * count + 2 * pad, 48), borderMode=cv2.BORDER_REPLICATE
         )
-        crops.extend(line[:, x : x + 64] for x in range(0, count * 32, 32))
+        crops.extend(line[:, x : x + 64] for x in range(0, count * pitch, pitch))
     context = np.stack(crops)
     cells = context[:, :, 16:48]
     # У пустого окна контрастная рамка. Без штрихов в середине нельзя
@@ -247,13 +293,17 @@ def _consensus(probs):
     return "".join(map(str, digits[0])), round(float(confidence), 5)
 
 
-def _review_hint(views, digits=None):
-    """Маска для сверки по фото. Никогда не подставляем её в показание."""
-    probs = np.concatenate(views)
+def _offsets(probs):
     # При смещении на 3–5 десятых шага видны части двух соседних цифр.
     # Даже уверенная оценка положения не снимает вопрос, какую из них записать.
     offset = np.abs((probs.argmax(axis=-1) + 5) % 10 - 5)
-    unclear = np.median(offset, axis=0) >= 3
+    return np.median(offset, axis=0)
+
+
+def _review_hint(views, digits=None):
+    """Маска для сверки по фото. Никогда не подставляем её в показание."""
+    probs = np.concatenate(views)
+    unclear = _offsets(probs) >= 3
     if digits is None:
         scores = _scores(probs)
         choices = scores.argmax(axis=-1)
@@ -266,6 +316,34 @@ def _review_hint(views, digits=None):
     if not unclear.any():
         return None
     return "".join("?" if skip else str(d) for d, skip in zip(digits, unclear))
+
+
+def _tall_reading(gray, regions, count, views):
+    """Для высоких цифр проверяем две ширины и три высоты на каждой найденной оси."""
+    original = np.concatenate(views)
+    offsets = _offsets(original)
+    if np.any(offsets >= 4):
+        return None
+    prior = _scores(original).mean(axis=0)
+    tall = []
+    digits, confidence = None, 1.0
+    for left, right in regions:
+        for pitch in (40, 44):
+            probs = _probabilities(gray, left, right, count, pitch)
+            answer = _consensus(probs) if probs is not None else None
+            if not answer or (digits is not None and answer[0] != digits):
+                return None
+            digits = answer[0]
+            confidence = min(confidence, answer[1])
+            tall.append(probs)
+    # Не заменяем хорошо различимый разряд первого чтения. Барабан
+    # вблизи середины перехода хотя бы в одном режиме оставляем человеку.
+    conflict = (prior.argmax(axis=1) != list(map(int, digits))) & (prior.max(axis=1) >= .72)
+    offsets = np.maximum(offsets, _offsets(np.concatenate(tall)))
+    if conflict.any() or np.any(offsets >= 4):
+        return None
+    hint = "".join("?" if shift >= 3 else d for d, shift in zip(digits, offsets))
+    return WheelReading(digits, confidence, hint if "?" in hint else None)
 
 
 def read_wheels(image, whole, decimals):
@@ -281,7 +359,7 @@ def read_wheels(image, whole, decimals):
     count = whole + decimals
     try:
         regions = _regions(image, count, decimals)
-    except _MultipleRows:
+    except _UnclearLayout:
         return None
     if not regions:
         return None
@@ -296,7 +374,12 @@ def read_wheels(image, whole, decimals):
         if answer:
             answers.append((*answer, probs))
     if not answers:
-        hint = _review_hint(views) if len(views) == len(regions) else None
+        if len(views) != len(regions):
+            return None
+        reading = _tall_reading(gray, regions, count, views)
+        if reading:
+            return reading
+        hint = _review_hint(views)
         return WheelReading(None, None, hint) if hint else None
     if len({digits for digits, _, _ in answers}) != 1:
         return None
