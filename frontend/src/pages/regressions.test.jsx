@@ -108,6 +108,84 @@ it('does not resubmit a saved draft when refresh fails', async () => {
   expect(save).toHaveBeenCalledTimes(1);
 });
 
+it('retries the original request after losing its response even if history has refreshed', async () => {
+  const meter = await metersApi.get(1);
+  const draft = { current: null };
+  const lost = Object.assign(new Error('Нет подтверждения'), { status: 503 });
+  const save = vi.spyOn(readingsApi, 'create').mockRejectedValueOnce(lost).mockResolvedValue({ id: 55 });
+  const refresh = vi.fn();
+  const page = readings => <MemoryRouter><ScanPage meters={[meter]} readings={readings}
+    onDataChanged={refresh} draft={draft} /></MemoryRouter>;
+  const form = render(page([]));
+  const field = screen.getByLabelText('Показание, м³');
+  fireEvent.change(field, { target: { value: '0' } });
+  fireEvent.submit(field.form);
+  await screen.findByRole('alert');
+  const first = save.mock.calls[0][0];
+  expect(first).toMatchObject({ final_value: 0, previous_reading_id: null });
+  expect(first.request_id).toBeTruthy();
+  form.unmount();
+  // Сохранённое число уже есть в истории, хотя у формы нет ответа POST.
+  render(page([{ ...first, id: 55 }]));
+  fireEvent.submit(screen.getByLabelText('Показание, м³').form);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(save.mock.calls[1][0]).toEqual(first);
+  expect(draft.current).toBeNull();
+});
+
+it('creates a new request only for a changed form and lets the user resolve a stale reading', async () => {
+  const meter = await metersApi.get(1);
+  const draft = { current: null };
+  const lost = Object.assign(new Error('Нет подтверждения'), { status: 503 });
+  const stale = Object.assign(new Error('Сверьте замер'), { status: 409, code: 'stale_previous' });
+  const save = vi.spyOn(readingsApi, 'create')
+    .mockRejectedValueOnce(lost).mockRejectedValueOnce(stale).mockResolvedValue({ id: 8 });
+  const refresh = vi.fn().mockResolvedValue(null);
+  const view = readings => <MemoryRouter><ScanPage meters={[meter]} readings={readings}
+    onDataChanged={refresh} draft={draft} /></MemoryRouter>;
+  const page = render(view([]));
+  const field = screen.getByLabelText('Показание, м³');
+  fireEvent.change(field, { target: { value: '101' } });
+  fireEvent.submit(field.form);
+  await screen.findByRole('button', { name: 'Повторить отправку' });
+  fireEvent.change(field, { target: { value: '102' } });
+  expect(screen.getByRole('link', { name: 'историю прибора' }).getAttribute('href')).toBe('/history?meterId=1');
+  expect(screen.queryByRole('button', { name: 'Повторить отправку' })).toBeNull();
+  fireEvent.submit(field.form);
+  await screen.findByText('Сверьте замер');
+  const first = save.mock.calls[0][0];
+  const second = save.mock.calls[1][0];
+  expect(second.final_value).toBe(102);
+  expect(second.request_id).not.toBe(first.request_id);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  page.rerender(view([{ ...first, id: 7 }]));
+  fireEvent.submit(field.form);
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[2][0]).toMatchObject({ final_value: 102, previous_reading_id: 7 });
+  expect(save.mock.calls[2][0].request_id).not.toBe(second.request_id);
+});
+
+it('keeps the original request for each photo after switching between failed uploads', async () => {
+  const meter = await metersApi.get(1);
+  const queue = ['100', '110'].map((value, i) => ({
+    value, localId: String(i), file: { name: i + '.jpg', size: 20 * 1024 * 1024 },
+    date: '2026-01-0' + (i + 1), comment: '', recognized_value: Number(value), ok: true,
+  }));
+  const draft = { current: { meterId: meter.id, queue } };
+  const outage = Object.assign(new Error('Повторите попытку'), { status: 503 });
+  const save = vi.spyOn(readingsApi, 'create').mockRejectedValue(outage);
+  render(<MemoryRouter><ScanPage meters={[meter]} readings={[]} draft={draft} onDataChanged={vi.fn()} /></MemoryRouter>);
+  for (const index of [1, 2, 1, 2]) {
+    fireEvent.click(screen.getByRole('button', { name: 'Фото ' + index }));
+    fireEvent.submit(screen.getByLabelText('Показание, м³').form);
+    await screen.findByRole('button', { name: 'Повторить отправку' });
+  }
+  expect(save).toHaveBeenCalledTimes(4);
+  expect(save.mock.calls[0][0].request_id).not.toBe(save.mock.calls[1][0].request_id);
+  expect(save.mock.calls[2]).toEqual(save.mock.calls[0]);
+  expect(save.mock.calls[3]).toEqual(save.mock.calls[1]);
+});
+
 it('does not clear another draft when a response arrives after leaving the form', async () => {
   const draft = { current: null };
   const meters = await metersApi.list();

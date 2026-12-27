@@ -1,4 +1,6 @@
-"""Сквозная проверка рабочей сборки в Chromium. Запуск из корня описан в docs/ACCEPTANCE.md."""
+"""Сквозная проверка рабочей сборки. Запуск из корня описан в docs/ACCEPTANCE.md."""
+import argparse
+import base64
 import csv
 import ipaddress
 import os
@@ -105,9 +107,7 @@ def temporary_server(directory, *, expected_receipts=1):
             thread.join(timeout=3)
 
 
-def camera_sample(directory, filename="water-100.jpg", *, width=480, dial=False):
-    # Захват через getUserMedia, видеоэлемент, обрезку по рамке и canvas в приложении.
-    path = directory / "meter.y4m"
+def camera_frame(filename, width, dial):
     panel = cv2.imdecode(np.frombuffer((PHOTOS / filename).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     frame = np.full((1080, 1920, 3), (155, 159, 152), np.uint8)
     height = round(width * panel.shape[0] / panel.shape[1])
@@ -116,12 +116,49 @@ def camera_sample(directory, filename="water-100.jpg", *, width=480, dial=False)
     top = (1080 - height) // 2 + (0 if dial else round(height * .05))
     left = (1920 - width) // 2
     frame[top:top + height, left:left + width] = panel
+    return frame
+
+
+def camera_sample(directory, filename="water-100.jpg", *, width=480, dial=False):
+    # Chromium принимает такой файл вместо камеры через getUserMedia.
+    path = directory / "meter.y4m"
+    frame = camera_frame(filename, width, dial)
     raw = cv2.cvtColor(frame, cv2.COLOR_BGR2YUV_I420).tobytes()
     with path.open("wb") as stream:
         stream.write(b"YUV4MPEG2 W1920 H1080 F10:1 Ip A1:1 C420jpeg\n")
         for _ in range(3):
             stream.write(b"FRAME\n" + raw)
     return path
+
+
+def simulated_media(engine):
+    # Дополнительные движки работают без доступа к камере компьютера.
+    # В WebKit проверяем запасной выбор файла при отсутствии видеоустройства.
+    capture = "throw new DOMException('No camera', 'NotFoundError')"
+    if engine == "firefox":
+        ok, data = cv2.imencode(".png", camera_frame("water-100.jpg", 480, False))
+        assert ok
+        capture = """
+          const image = new Image();
+          image.src = 'data:image/png;base64,FRAME';
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const ctx = canvas.getContext('2d');
+          const stream = canvas.captureStream(10);
+          const timer = setInterval(() => {
+            if (stream.active) ctx.drawImage(image, 0, 0);
+            else clearInterval(timer);
+          }, 100);
+          return stream;
+        """.replace("FRAME", base64.b64encode(data).decode())
+    return """
+      if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', {value: {}});
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        configurable: true, value: async () => { CAPTURE }
+      });
+    """.replace("CAPTURE", capture)
 
 
 def snap(page, name, full=False):
@@ -153,6 +190,14 @@ def logout(page):
     page.locator(".profile").click()
     button(page, "Выйти").click()
     page.locator("#auth-username").wait_for()
+
+
+@contextmanager
+def workspace_refresh(page):
+    # Уведомления приходят последними. Дожидаемся их перед reload и сменой сессии.
+    with page.expect_response("**/api/notifications") as inbox:
+        yield
+    assert inbox.value.ok and isinstance(inbox.value.json(), list)
 
 
 def section(page, path):
@@ -272,6 +317,44 @@ def check_directory(page):
     button(page, "Закрыть камеру").click()
     print("Справочник, оба ресурса, правка, удаление и поиск прошли проверку.", flush=True)
 
+
+def check_lost_response(page):
+    """Сервер уже принял замер. Вкладка получила обрыв сети вместо подтверждения."""
+    original = {}
+
+    def lose(route):
+        assert route.request.method == "POST"
+        response = route.fetch()
+        assert response.status == 201
+        original.update(body=route.request.post_data_json, saved=response.json())
+        route.abort("failed")
+
+    page.route("**/api/readings", lose, times=1)
+    page.locator('.scanner button[type="submit"]').click()
+    retry = button(page, "Повторить отправку")
+    expect(retry).to_be_enabled()
+    expect(page.locator('.scanner [role="alert"]')).to_contain_text("второй записи не будет")
+    snap(page, "unconfirmed", full=True)
+    page.set_viewport_size(PHONE)
+    retry.scroll_into_view_if_needed()
+    snap(page, "unconfirmed-mobile")
+    page.set_viewport_size(DESKTOP)
+    # Обновляем рабочие данные между попытками. У прибора уже есть первый замер.
+    section(page, "meters")
+    meter_row(page, "000200").get_by_test_id("edit-meter-btn").click()
+    with page.expect_response(lambda r: r.url.endswith("/api/readings") and r.request.method == "GET") as data:
+        page.get_by_test_id("meter-submit-btn").click()
+    assert [row["id"] for row in data.value.json()] == [original["saved"]["id"]]
+    expect(meter_row(page, "000123").get_by_label("В архив")).to_be_visible()
+    section(page, "scan")
+    with page.expect_response(lambda r: r.url.endswith("/api/readings") and r.request.method == "POST") as replay:
+        retry.click()
+    assert replay.value.request.post_data_json == original["body"]
+    assert replay.value.status == 200 and replay.value.json()["id"] == original["saved"]["id"]
+    print("Ответ 201 потерян. После обновления списка тот же запрос вернул 200 и прежний ID.", flush=True)
+    return original["saved"]
+
+
 def check_batch(page):
     field = page.locator("#reading-value")
     day = page.locator("#reading-date")
@@ -292,10 +375,13 @@ def check_batch(page):
             field.blur()
             expect(page.locator(".original")).to_contain_text("125,000")
             snap(page, "correction")
-        with page.expect_response(lambda r: r.url.endswith("/api/readings") and r.request.method == "POST") as response:
-            page.locator('.scanner button[type="submit"]').click()
-        assert response.value.status == 201
-        saved = response.value.json()
+        if i == 0:
+            saved = check_lost_response(page)
+        else:
+            with page.expect_response(lambda r: r.url.endswith("/api/readings") and r.request.method == "POST") as response:
+                page.locator('.scanner button[type="submit"]').click()
+            assert response.value.status == 201
+            saved = response.value.json()
         assert saved["recognized_value"] == number and saved["is_manual_override"] == (i == 2)
         assert saved["reading_date"].startswith(["2026-01-01", "2026-01-31", "2026-03-08"][i])
     assert saved["final_value"] == 126 and saved["consumption_delta"] == 16
@@ -360,7 +446,7 @@ def check_history(page):
     history_export(page, "meter", 3)
     button(rows.first, "Отправить").click()
     expect(page.get_by_role("dialog")).to_contain_text("126,000")
-    with page.expect_response(re.compile(r"/billing\?mode=external$")) as response:
+    with workspace_refresh(page), page.expect_response(re.compile(r"/billing\?mode=external$")) as response:
         button(page, "Передать").click()
     assert response.value.ok and response.value.json()["status_code"] == 201
     expect(rows.first).to_contain_text("Передано")
@@ -414,7 +500,7 @@ def check_dials_and_rejection(page):
     print("Стрелки 1346, отказ при блике, блокировка снижения и фильтр проверены.", flush=True)
 
 
-def check_mobile(page, origin, password):
+def check_mobile(page, origin, password, engine="chromium"):
     page.goto(origin)
     profile(page, "meter.reader", password)
     snap(page, "mobile")
@@ -444,23 +530,33 @@ def check_mobile(page, origin, password):
     button(page, "Закрыть камеру").click()
     snap(page, "mobile-scan")
     button(page, "Сфотографировать").click()
-    expect(button(page, "Сделать снимок")).to_be_enabled(timeout=15000)
-    snap(page, "camera")
-    button(page, "Сделать снимок").click()
+    if engine == "webkit":
+        expect(page.locator(".camera-error")).to_contain_text("Камера недоступна")
+        snap(page, "camera-fallback")
+        fallback = page.get_by_role("dialog").locator("input[capture=environment]")
+        fallback.set_input_files(PHOTOS / "water-100.jpg")
+    else:
+        expect(button(page, "Сделать снимок")).to_be_enabled(timeout=15000)
+        snap(page, "camera")
+        track = page.locator("video").evaluate_handle("v => v.srcObject.getVideoTracks()[0]")
+        button(page, "Сделать снимок").click()
+        page.wait_for_function("t => t.readyState === 'ended'", arg=track)
     expect(page.locator("#reading-value")).to_have_value("100,000", timeout=42000)
     page.locator("#reading-date").fill("2026-03-18")
     page.locator("#reading-date").blur()
     snap(page, "mobile-review")
-    button(page, "Сохранить показание").click()
+    with workspace_refresh(page):
+        button(page, "Сохранить показание").click()
     expect(page.locator(".history-data tbody tr")).to_have_count(1)
     page.locator("button.bell").wait_for()
-    print("HTTPS и эмуляция камеры Chromium, кадр → OCR → 100,000 м³.", flush=True)
+    source = {"chromium": "камера Y4M", "firefox": "поток из canvas", "webkit": "поле capture=environment"}
+    print(f"HTTPS, {source[engine]} → OCR → 100,000 м³.", flush=True)
 
     # Эмуляция отказа в разрешении камеры происходит отдельно от настоящего захвата.
-    page.add_init_script("""Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+    page.reload()
+    page.evaluate("""Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
         value: async () => { throw new DOMException('Denied', 'NotAllowedError') }
     })""")
-    page.reload()
     open_scan(page, "000200", camera=True)
     expect(page.locator(".camera-error")).to_contain_text("Браузер запретил")
     snap(page, "camera-denied")
@@ -531,7 +627,8 @@ def check_admin(page, secondary, origin, password, first_password):
     meter_row(page, "004815").get_by_test_id("edit-meter-btn").click()
     expect(page.locator("#meter-scale")).to_be_disabled()
     page.get_by_test_id("meter-location-input").fill("Лесная, д. 7 · электрощитовая")
-    page.get_by_test_id("meter-submit-btn").click()
+    with workspace_refresh(page):
+        page.get_by_test_id("meter-submit-btn").click()
     expect(meter_row(page, "004815")).to_contain_text("электрощитовая")
     page.context.clear_cookies()
     section(page, "admin")
@@ -539,22 +636,28 @@ def check_admin(page, secondary, origin, password, first_password):
     print("Роли, блокировка, пересчёт 2 → 1 → 0 → 2, отчёт на 5 строк и журнал проверены.", flush=True)
 
 
-def walkthrough(directory, origin, admin_password):
-    sample = camera_sample(directory)
+def walkthrough(directory, origin, admin_password, *, engine="chromium"):
     password = secrets.token_urlsafe(14)
     OUT.mkdir(exist_ok=True, parents=True)
     expect.set_options(timeout=12000)
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(args=[
-            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
-            f"--use-file-for-fake-video-capture={sample}",
-        ])
+        if engine == "chromium":
+            browser = pw.chromium.launch(args=[
+                "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+                f"--use-file-for-fake-video-capture={camera_sample(directory)}",
+            ])
+        else:
+            browser = {"firefox": pw.firefox, "webkit": pw.webkit}[engine].launch()
+        print(f"{engine} {browser.version}", flush=True)
         errors = []
 
         def page_for(mobile=False):
-            ctx = browser.new_context(viewport=PHONE if mobile else DESKTOP, is_mobile=mobile, has_touch=mobile,
+            ctx = browser.new_context(viewport=PHONE if mobile else DESKTOP, has_touch=mobile,
+                                      is_mobile=mobile and engine != "firefox",
                                       locale="ru-RU", timezone_id="Europe/Moscow", ignore_https_errors=True)
             ctx.on("weberror", lambda problem: errors.append(str(problem.error)))
+            if engine != "chromium":
+                ctx.add_init_script(simulated_media(engine))
             page = ctx.new_page()
             page.set_default_timeout(12000)
             return page
@@ -578,10 +681,10 @@ def walkthrough(directory, origin, admin_password):
             check_history(page)
             check_dials_and_rejection(page)
             mobile = page_for(True)
-            check_mobile(mobile, origin, password)
+            check_mobile(mobile, origin, password, engine)
             check_admin(page_for(), page_for(), origin, admin_password, password)
             assert not errors, errors
-            print("Ошибок JavaScript нет. Снимки и выгрузки сохранены в output/qa.")
+            print(f"Исключений JavaScript нет. Снимки и выгрузки сохранены в {OUT.relative_to(ROOT)}.")
         except Exception:
             for index, context in enumerate(browser.contexts):
                 for page in context.pages:
@@ -601,6 +704,11 @@ def walkthrough(directory, origin, admin_password):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", choices=("chromium", "firefox", "webkit"), default="chromium")
+    args = parser.parse_args()
+    if args.browser != "chromium":
+        OUT = OUT / args.browser
     with TemporaryDirectory(prefix="otschet-qa-") as work:
         with temporary_server(Path(work)) as (url, password):
-            walkthrough(Path(work), url, password)
+            walkthrough(Path(work), url, password, engine=args.browser)

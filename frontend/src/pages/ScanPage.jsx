@@ -254,7 +254,6 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   }, [job, meter?.id]);
 
   function start(next) {
-    session.attempt = null;
     setIndex(0);
     setError('');
     setQueue(next);
@@ -279,7 +278,6 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   }
   function cropPhoto(fragment, manualValue) {
     if (session.snapshot().saving || !session.open) return;
-    if (session.attempt?.localId === item.localId) session.attempt = null;
     const next = {
       ...emptyReading(fragment.file),
       ...fragment,
@@ -316,8 +314,16 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   const unit = unitForType(meter.meter_type);
   const decimals = meter.decimal_digits;
   const format = (val) => formatRuNumber(val, decimals) + ' ' + unit;
-  const last = readings.filter((r) => r.meter_id === meter.id).sort(newestFirst)[0];
   const value = Number(item.value.replace(',', '.'));
+  const comment = item.comment.trim() || null;
+  // После потери ответа в истории уже может быть этот замер. При повторе
+  // прежними остаются и ключ, и предыдущий замер, в том числе у первого фото.
+  const sent = item.unconfirmed?.payload;
+  const retry = sent && sent.final_value === value && sent.manual_comment === comment &&
+    sent.reading_date.slice(0, 10) === item.date && item.unconfirmed.reset === item.allowDecrease;
+  const last = retry
+    ? item.unconfirmed.previous
+    : readings.filter((r) => r.meter_id === meter.id).sort(newestFirst)[0];
   const valid =
     /^\d+([.,]\d+)?$/.test(item.value) &&
     value < 10 ** meter.scale_digits &&
@@ -346,8 +352,10 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     e.preventDefault();
     if (!canSave || session.snapshot().saving) return;
     session.update({ saving: true, error: '' });
+    let payload;
     try {
-      const payload = {
+      payload = retry ? sent : {
+        request_id: requestId(),
         previous_reading_id: last?.id ?? null,
         expected_scale_version: session.scaleVersion,
         recognition_id: item.recognition_id ?? null,
@@ -356,16 +364,12 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         recognized_value: item.recognized_value,
         final_value: value,
         is_manual_override: manual,
-        manual_comment: item.comment.trim() || null,
+        manual_comment: comment,
         recognition_confidence: item.confidence,
         allow_decrease: Boolean(below && item.allowDecrease),
       };
-      const signature = JSON.stringify(payload);
-      if (session.attempt?.signature !== signature || session.attempt?.localId !== item.localId) {
-        session.attempt = { signature, localId: item.localId, id: requestId() };
-      }
-      const result = await readingsApi.create({ ...payload, request_id: session.attempt.id });
-      session.attempt = null;
+      const result = await readingsApi.create(payload);
+      payload = null;
       const active = draft.current === session && session.open;
       session.confirm(item.localId);
       if (!session.queue.length && draft.current === session) draft.current = null;
@@ -386,6 +390,11 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         });
       }
     } catch (e) {
+      if (payload && ((!isDemo && !e.status) || e.status === 408 || e.status >= 500)) {
+        update({ unconfirmed: { payload, previous: last, reset: item.allowDecrease } });
+        return;
+      }
+      if (sent) update({ unconfirmed: null });
       if (e.code === 'stale_previous' || e.code === 'scale_changed') {
         update({ allowDecrease: false });
         await onDataChanged().catch(() => {});
@@ -616,6 +625,15 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
               </label>
             </div>
 
+            {sent && !saving && (
+              <p role="alert" className="notice">
+                {retry ? 'Сервер не подтвердил запись. Повторите отправку. Если замер уже принят, второй записи не будет.' : (
+                  <>Ответ на первую отправку не пришёл. Перед сохранением правок проверьте{' '}
+                    <Link className="underline" to={'/history?meterId=' + meter.id}>историю прибора</Link>.
+                  </>
+                )}
+              </p>
+            )}
             {error && (
               <div role="alert" className="notice">
                 {error}
@@ -623,7 +641,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
             )}
             <Button type="submit" variant="primary" size="lg" disabled={!canSave}>
               <Check size={19} />
-              {saving ? 'Сохраняем…' : queue.length > 1 ? 'Сохранить и продолжить' : 'Сохранить показание'}
+              {saving ? 'Сохраняем…' : retry ? 'Повторить отправку' : queue.length > 1 ? 'Сохранить и продолжить' : 'Сохранить показание'}
             </Button>
           </div>
         </div>
