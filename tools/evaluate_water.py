@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-FIELDS = ("row", "sample_id", "expected", "received", "result", "confidence", "seconds")
+FIELDS = ("row", "sample_id", "expected", "received", "result", "confidence", "seconds", "digit_hint")
 LIMIT = 15 * 1024 * 1024
 STEP = Decimal("0.001")
 
@@ -49,21 +49,21 @@ def evaluate(archive, start, count):
         # В CSV есть хвосты двоичного представления и отдельные шкалы иной точности.
         expected = reference.quantize(STEP)
         if abs(reference - expected) > Decimal("0.00000001"):
-            yield index, sample_id, reference, None, "other_precision", None, None
+            yield index, sample_id, reference, None, "other_precision", None, None, None
             continue
         t0 = time.perf_counter()
         if archive.getinfo(key).file_size > LIMIT:
-            yield index, sample_id, expected, None, "file_too_large", None, None
+            yield index, sample_id, expected, None, "file_too_large", None, None, None
             continue
         try:
             _, image = decode(archive.read(key))
         except ApiError as error:
-            yield index, sample_id, expected, None, error.code, None, None
+            yield index, sample_id, expected, None, error.code, None, None, None
             continue
         result = recognize(image, scale)
         elapsed = round(time.perf_counter() - t0, 3)
         verdict = "manual" if result.value is None else "match" if result.value == expected else "mismatch"
-        yield index, sample_id, expected, result.value, verdict, result.confidence, elapsed
+        yield index, sample_id, expected, result.value, verdict, result.confidence, elapsed, result.digit_hint
 
 
 def main():
@@ -80,12 +80,15 @@ def main():
         os.environ.update(DATA_DIR=work, UPLOAD_DIR=str(Path(work) / "uploads"),
                           DATABASE_URL="sqlite:///:memory:", SMTP_HOST="", BILLING_WEBHOOK_URL="")
         totals = Counter()
+        hints = Counter()
         with (args.output.open("x", encoding="utf-8-sig", newline="") if args.output else io.StringIO()) as out:
             writer = csv.writer(out)
             writer.writerow(FIELDS)
             for record in evaluate(source, args.start, args.count):
                 writer.writerow(record)
                 totals[record[4]] += 1
+                if record[7]:
+                    hints[record[4]] += 1
                 if totals.total() % 25 == 0:
                     out.flush()
                     print(f"Проверено {totals.total()} фото. {dict(totals)}", flush=True)
@@ -96,6 +99,8 @@ def main():
         for reason, n in totals.items():
             if reason not in {"match", "manual", "mismatch"}:
                 print(f"Пропущено {n} по причине {reason}")
+        print(f"Подсказки для ручного ввода на {hints['manual']} снимках. Сверка отдельных цифр предложена "
+              f"для {hints['match']} совпадений и {hints['mismatch']} расхождений.")
 
 
 if __name__ == "__main__":

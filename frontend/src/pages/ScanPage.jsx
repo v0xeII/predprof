@@ -63,6 +63,31 @@ function fromResult(item, result, decimals) {
   };
 }
 
+function DigitHint({ item, whole }) {
+  const mask = item.digit_hint;
+  const digits = item.ok ? item.raw_digits : mask;
+  const positions = [...mask].flatMap((digit, i) => digit === '?' ? [i + 1] : []);
+  const spoken = [...digits].map(digit => digit === '?' ? 'неясно' : digit).join(', ');
+  const check = positions.length === 1 ? 'Проверьте позицию ' : 'Проверьте позиции ';
+  const label = 'Разряды слева направо. ' + spoken + '. ' + check + positions.join(', ');
+  const message = positions.length === 1
+    ? 'Сверьте подчёркнутую цифру по фото.'
+    : 'Сверьте подчёркнутые цифры по фото.';
+  return (
+    <div className="digit-hint">
+      <span className="hint-value" role="img" aria-label={label}>
+        {[...digits].map((digit, i) => (
+          <span key={i}>
+            {i === whole && ','}
+            {mask[i] === '?' ? <mark>{digit}</mark> : digit}
+          </span>
+        ))}
+      </span>
+      <span>{item.ok ? message : 'Сверьте разряды со знаком «?» и введите показание целиком.'}</span>
+    </div>
+  );
+}
+
 export default function ScanPage(props) {
   const [params] = useSearchParams();
   const target = params.get('meterId');
@@ -408,7 +433,10 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
       session.update({ saving: false });
     }
   }
-  const compactStatus = queue.length === 1 && (item.pending || item.ok);
+  const showHint = item.digit_hint?.includes('?') &&
+    item.digit_hint.length === meter.scale_digits + decimals &&
+    (!item.ok || item.raw_digits?.length === item.digit_hint.length);
+  const compactStatus = queue.length === 1 && (item.pending || (item.ok && !showHint));
   const status = (
     <div className="result" role="status">
       {item.pending ? (
@@ -416,6 +444,8 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
           <LoaderCircle className="animate-spin" size={16} />
           Распознаём цифры…
         </>
+      ) : showHint ? (
+        <DigitHint item={item} whole={meter.scale_digits} />
       ) : item.ok ? (
         <>
           <Check size={18} />

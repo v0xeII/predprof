@@ -9,28 +9,19 @@ import numpy as np
 import pytest
 from app.services import recognition, wheels
 from app.services.recognition import Result, Scale, recognize
+from app.services.storage import decode
+from samples import counter, rolling_counter
 
 SCALE = Scale("drum", 5, 3, "0240-12", 1)
 
 
-def counter(text="00013486", reverse=True, gap=4):
-    image = np.full((300, 400, 3), (204, 207, 220), dtype=np.uint8)
-    cv2.circle(image, (200, 150), 145, (25, 30, 40), 4)
-    cv2.putText(image, "WATER", (130, 66), 0, 1, (30, 30, 30), 2)
-    cv2.putText(image, "m3", (181, 209), 0, 1, (20, 20, 20), 2)
-    for k, digit in enumerate(text):
-        left = round(200 - len(text) * 14) + k * 28
-        ink = (30, 34, 30) if k < len(text) - 3 else (36, 34, 188)
-        paper = (236, 234, 237)
-        if reverse:
-            ink, paper = paper, ink
-        cell = image[91:127, left : left + 28 - gap]
-        cell[:] = paper
-        glyph = np.empty((48, 36, 3), np.uint8)
-        glyph[:] = paper
-        cv2.putText(glyph, digit, (2, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.6, ink, 3, cv2.LINE_AA)
-        cell[4:32, 4:19] = cv2.resize(glyph, (15, 28), interpolation=cv2.INTER_AREA)
-    return image
+@pytest.mark.parametrize("offset, expected", [(12, Decimal("90.305")), (18, None)])
+def test_rolling_drum_marks_the_last_window_in_a_jpeg(offset, expected):
+    _, image = decode(rolling_counter(offset))
+    result = recognize(image, SCALE)
+    assert result.digit_hint == "0009030?"
+    assert result.value == expected
+    assert result.raw_digits == ("00090305" if expected is not None else None)
 
 
 def test_packaged_onnx_files():
@@ -113,6 +104,50 @@ def test_readings_from_different_scales_must_agree(monkeypatch):
     assert wheels.read_wheels(counter(), 5, 3) is None
 
 
+@pytest.mark.parametrize("peaks,number,hint", [
+    ([0, 0, 0, 90, 0, 30, 0, 50], "90.305", None),
+    ([0, 0, 0, 90, 0, 30, 0, 53], "90.305", "0009030?"),
+    ([0, 0, 0, 90, 0, 30, 0, 55], None, "0009030?"),
+    ([99, 0, 0, 95, 0, 30, 0, 55], None, "000?030?"),
+    ([0, 5, 0, 95, 0, 30, 0, 55], None, None),
+])
+def test_hint_marks_transitions_without_inventing_a_number(monkeypatch, peaks, number, hint):
+    p = np.zeros((3, 8, 100))
+    p[:, np.arange(8), peaks] = 1.0
+    monkeypatch.setattr(wheels, "_regions", lambda *_: [(1, 2)])
+    monkeypatch.setattr(wheels, "_probabilities", lambda *_: p)
+    monkeypatch.setattr(recognition, "_read_line", lambda *_: Result(error=recognition.UNCLEAR))
+    observed = recognize(counter(), SCALE)
+    assert observed.value == (Decimal(number) if number else None)
+    assert observed.digit_hint == hint
+    if number:
+        assert observed.raw_digits == "00090305" and observed.confidence == 1
+        assert observed.error is None
+    else:
+        assert observed.error and observed.raw_digits is None and observed.confidence is None
+
+
+def test_partial_digits_need_agreement_on_every_view_and_cannot_match_serial(monkeypatch):
+    p = np.zeros((3, 8, 100))
+    p[:, :, 0] = 1
+    q = p.copy()
+    q[:, 1, 0] = 0
+    q[:, 1, 90] = 1
+    for data in (p, q):
+        data[:, 7, 0] = 0
+        data[:, 7, 55] = 1
+    monkeypatch.setattr(wheels, "_regions", lambda *_: [(1, 2), (3, 4)])
+    monkeypatch.setattr(wheels, "_probabilities",
+                        lambda gray, left, right, count: p if left == 1 else q)
+    monkeypatch.setattr(recognition, "_read_line", lambda *_: Result(error=recognition.UNCLEAR))
+    assert recognize(counter(), SCALE).digit_hint == "0?00000?"
+    assert recognize(counter(), Scale("drum", 5, 3, "№ 09000005", 1)).digit_hint is None
+    # Две противоречивые подсказки из разных алгоритмов показывать нельзя.
+    candidate = Result(raw_digits="00000006", confidence=0.76, error=recognition.UNCLEAR)
+    monkeypatch.setattr(recognition, "_read_line", lambda *_: candidate)
+    assert recognize(counter(), SCALE) is candidate
+
+
 def test_rejects_serial_with_prefix_in_both_paths():
     scale = Scale("drum", 5, 3, "№ A-0001-3486", 1)
     assert recognize(counter(), scale).value is None
@@ -125,7 +160,7 @@ def test_rejects_serial_with_prefix_in_both_paths():
 def test_conflicting_predictions_need_confirmation(monkeypatch):
     unclear = Result(raw_digits="00013485", confidence=0.78, error=recognition.UNCLEAR)
     monkeypatch.setattr(recognition, "_read_line", lambda *_: unclear)
-    monkeypatch.setattr(recognition, "read_wheels", lambda *_: ("00013486", 0.98))
+    monkeypatch.setattr(recognition, "read_wheels", lambda *_: wheels.WheelReading("00013486", 0.98))
     rejected = recognize(counter(), SCALE)
     assert rejected.error == recognition.AMBIGUOUS and rejected.value is None
 

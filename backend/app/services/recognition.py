@@ -36,6 +36,7 @@ class Result:
     raw_digits: str | None = None
     confidence: float | None = None
     error: str | None = None
+    digit_hint: str | None = None
 
 
 def parse_digits(text: str, scale: Scale):
@@ -242,13 +243,20 @@ def recognize(image, scale: Scale) -> Result:
     wheels = read_wheels(image, scale.scale_digits, scale.decimal_digits)
     if wheels is None:
         return result
-    digits, confidence = wheels
+    digits = wheels.digits
+    if digits is None:
+        # Не показываем подсказку, если она может быть частью заводского номера
+        # или обычный OCR уже дал отдельный, непроверенный вариант.
+        hint = wheels.digit_hint
+        if result.raw_digits or not hint or re.fullmatch(hint.replace("?", "[0-9]"), serial):
+            return result
+        return Result(error="Сверьте нечёткие цифры по фото и введите показание целиком.", digit_hint=hint)
     if digits == serial:
         return result
     value = parse_digits(digits, scale)
     if result.raw_digits and parse_digits(result.raw_digits, scale) != value:
         return Result(error=AMBIGUOUS)
-    return Result(value, digits, confidence)
+    return Result(value, digits, wheels.confidence, digit_hint=wheels.digit_hint)
 
 
 def _read_line(image, scale, serial):

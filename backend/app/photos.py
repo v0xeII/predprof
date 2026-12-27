@@ -103,7 +103,8 @@ def recognize(request: Request, db: DB, user: Current, data: Annotated[tuple, De
     output = schemas.RecognitionItemResult(
         recognition_id=key, meter_id=meter_id, filename=PureWindowsPath(file.filename or "").name[:255],
         display_mode=scale.display_mode, ok=result.value is not None, recognized_value=result.value,
-        raw_digits=result.raw_digits, confidence=result.confidence, error=result.error, expires_at=expires,
+        raw_digits=result.raw_digits, digit_hint=result.digit_hint, confidence=result.confidence,
+        error=result.error, expires_at=expires,
     )
     # За время ожидания роль, параметры или доступность прибора могли измениться.
     db.connection().exec_driver_sql("BEGIN IMMEDIATE")

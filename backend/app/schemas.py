@@ -156,6 +156,7 @@ class RecognitionItemResult(BaseModel):
     ok: bool
     recognized_value: float | None = None
     raw_digits: str | None = None
+    digit_hint: str | None = Field(default=None, pattern=r"^[0-9?]{2,14}$")
     confidence: float | None = Field(default=None, ge=0, le=1)
     display_mode: Literal["drum", "multi_dial"]
     error: str | None = None

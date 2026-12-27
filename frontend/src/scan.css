@@ -484,6 +484,32 @@
 .result .notice {
   width: 100%;
 }
+.digit-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  color: var(--color-soft);
+  line-height: 1.45;
+}
+.digit-hint > span:last-child {
+  flex: 1 1 172px;
+  text-wrap: pretty;
+}
+.hint-value {
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: .03em;
+  white-space: nowrap;
+}
+.hint-value mark {
+  color: var(--color-warn);
+  background: var(--color-warnbg);
+  padding: 1px 2px;
+  border-bottom: 2px solid currentColor;
+}
 .queue {
   display: flex;
   gap: 8px;

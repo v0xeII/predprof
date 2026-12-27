@@ -2,9 +2,16 @@
 
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
+
+
+class WheelReading(NamedTuple):
+    digits: str | None
+    confidence: float | None
+    digit_hint: str | None = None
 
 
 @lru_cache(maxsize=2)
@@ -210,7 +217,9 @@ def _probabilities(gray, left, right, count):
         crops.extend(line[:, x : x + 64] for x in range(0, count * 32, 32))
     context = np.stack(crops)
     cells = context[:, :, 16:48]
-    if cells.std(axis=(1, 2)).min() < 5:
+    # У пустого окна контрастная рамка. Без штрихов в середине нельзя
+    # подтвердить даже наличие разряда, поэтому не выдаём и подсказку.
+    if cells.std(axis=(1, 2)).min() < 5 or cells[:, 10:38, 7:25].std(axis=(1, 2)).min() < 5:
         return None
     logits = _session("wheels-v3.onnx").run(
         ["logits"], {"cells": _normalize(cells), "context": _normalize(context)}
@@ -219,11 +228,15 @@ def _probabilities(gray, left, right, count):
     return (probs / probs.sum(axis=1, keepdims=True)).reshape(3, count, 100)
 
 
-def _consensus(probs):
+def _scores(probs):
     # Сто положений по кругу. Оценка 9,9 расположена рядом с нулём.
     # Ровно половину между соседними цифрами не засчитываем ни одной из них.
     bins = np.roll(probs, 4, axis=-1).reshape(*probs.shape[:2], 10, 10)
-    scores = bins[:, :, :, :9].sum(axis=-1)
+    return bins[:, :, :, :9].sum(axis=-1)
+
+
+def _consensus(probs):
+    scores = _scores(probs)
     digits = scores.argmax(axis=-1)
     if not np.all(digits == digits[0]):
         return None
@@ -232,6 +245,27 @@ def _consensus(probs):
     if confidence < 0.85 or certainties.min() < 0.72 or certainties.mean() < 0.93:
         return None
     return "".join(map(str, digits[0])), round(float(confidence), 5)
+
+
+def _review_hint(views, digits=None):
+    """Маска для сверки по фото. Никогда не подставляем её в показание."""
+    probs = np.concatenate(views)
+    # При смещении на 3–5 десятых шага видны части двух соседних цифр.
+    # Даже уверенная оценка положения не снимает вопрос, какую из них записать.
+    offset = np.abs((probs.argmax(axis=-1) + 5) % 10 - 5)
+    unclear = np.median(offset, axis=0) >= 3
+    if digits is None:
+        scores = _scores(probs)
+        choices = scores.argmax(axis=-1)
+        confidence = scores.max(axis=-1)
+        unclear |= (choices != choices[0]).any(axis=0)
+        unclear |= (confidence.min(axis=0) < .90) | (confidence.mean(axis=0) < .96)
+        if unclear.sum() > 2 or (~unclear).sum() < 4:
+            return None
+        digits = choices[0]
+    if not unclear.any():
+        return None
+    return "".join("?" if skip else str(d) for d, skip in zip(digits, unclear))
 
 
 def read_wheels(image, whole, decimals):
@@ -252,12 +286,19 @@ def read_wheels(image, whole, decimals):
     if not regions:
         return None
     gray = image.min(axis=2)
-    answers = []
+    answers, views = [], []
     for region in regions:
         probs = _probabilities(gray, *region, count)
-        answer = _consensus(probs) if probs is not None else None
+        if probs is None:
+            continue
+        views.append(probs)
+        answer = _consensus(probs)
         if answer:
-            answers.append(answer)
-    if len({digits for digits, _ in answers}) != 1:
+            answers.append((*answer, probs))
+    if not answers:
+        hint = _review_hint(views) if len(views) == len(regions) else None
+        return WheelReading(None, None, hint) if hint else None
+    if len({digits for digits, _, _ in answers}) != 1:
         return None
-    return min(answers, key=lambda answer: answer[1])
+    digits, confidence, _ = min(answers, key=lambda answer: answer[1])
+    return WheelReading(digits, confidence, _review_hint([p for _, _, p in answers], digits))

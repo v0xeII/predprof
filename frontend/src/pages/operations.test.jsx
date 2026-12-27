@@ -52,6 +52,44 @@ it('keeps the selected date and comment before the first upload and rejects a fu
   expect(screen.getByText('Сохранить показание').disabled).toBe(true);
 });
 
+it.each([
+  [false, null, '', '00090,30?', '?'],
+  [true, 90.305, '90,305', '00090,305', '5'],
+])('marks uncertain digits without completing the reading or overwriting its original (ok=%s)',
+  async (ok, number, value, display, mark) => {
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL() { return 'blob:sample'; }
+      static revokeObjectURL() {}
+    });
+    vi.spyOn(readingsApi, 'readPhotos').mockImplementation(async (_m, _files, _signal, receive) => {
+      receive(0, {
+        ok, recognized_value: number, raw_digits: ok ? '00090305' : null,
+        digit_hint: '0009030?', confidence: ok ? .99 : null,
+      });
+    });
+    const save = vi.spyOn(readingsApi, 'create').mockResolvedValue({ id: 5 });
+    render(<MemoryRouter><ScanPage meters={[meter]} readings={[]}
+      draft={{ current: null }} onDataChanged={vi.fn()} /></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText('Загрузить фото'), {
+      target: { files: [new File(['образец'], 'scale.jpg', { type: 'image/jpeg' })] },
+    });
+    const hint = await screen.findByRole('img', { name: /Разряды слева направо/ });
+    expect(hint.textContent).toBe(display);
+    expect(hint.querySelector('mark').textContent).toBe(mark);
+    expect(screen.queryByText(/уверенность/)).toBeNull();
+    const field = screen.getByLabelText('Показание, м³');
+    expect(field.value).toBe(value);
+    expect(screen.getByText('Сохранить показание').disabled).toBe(!ok);
+    fireEvent.change(field, { target: { value: '90,306' } });
+    expect(hint.textContent).toBe(display);
+    fireEvent.submit(field.form);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toMatchObject({
+      recognized_value: number, final_value: 90.306, is_manual_override: true,
+    });
+    expect(save.mock.calls[0][0]).not.toHaveProperty('digit_hint');
+  });
+
 it('requires a new check when the scale changes after the first draft was entered', () => {
   const draft = {current:null};
   const form = (scale_version) => <MemoryRouter>

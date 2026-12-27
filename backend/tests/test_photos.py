@@ -75,6 +75,24 @@ def test_suspicious_results_are_not_accepted(monkeypatch):
     assert not recognition._check_positions(None, rolling, "00157827")
 
 
+@pytest.mark.parametrize("number", [None, Decimal("90.305")])
+def test_digit_hint_is_only_for_review_and_does_not_change_the_original(client, meter, monkeypatch, number):
+    result = Result(number, None if number is None else "00090305", None if number is None else 0.97,
+                    recognition.UNCLEAR if number is None else None, digit_hint="0009030?")
+    monkeypatch.setattr(recognition, "recognize", lambda *_: result)
+    reply = upload(client)
+    assert reply.status_code == 201
+    draft = reply.json()
+    assert draft["ok"] == (number is not None)
+    assert draft["digit_hint"] == "0009030?"
+    response = client.post("/api/readings", json=confirm(draft, value=90.306))
+    assert response.status_code == 201
+    saved = response.json()
+    assert saved["is_manual_override"] and saved["final_value"] == 90.306
+    assert saved["recognized_value"] == (None if number is None else float(number))
+    assert "digit_hint" not in saved
+
+
 def test_real_model_sequence(client, meter):
     # Без подмены модели. Все примеры сгенерированы в памяти.
     for text, value in [("00157827", 157.827), ("157,827", 157.827), ("00000000", 0),

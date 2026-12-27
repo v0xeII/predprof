@@ -39,6 +39,36 @@ def dials(values=(1.34, 3.46, 4.65, 6.5), *, directions=None, labels=True, hand=
     return image
 
 
+def counter(text="00013486", reverse=True, gap=4):
+    image = np.full((300, 400, 3), (204, 207, 220), dtype=np.uint8)
+    cv2.circle(image, (200, 150), 145, (25, 30, 40), 4)
+    cv2.putText(image, "WATER", (130, 66), 0, 1, (30, 30, 30), 2)
+    cv2.putText(image, "m3", (181, 209), 0, 1, (20, 20, 20), 2)
+    for k, digit in enumerate(text):
+        left = round(200 - len(text) * 14) + k * 28
+        ink = (30, 34, 30) if k < len(text) - 3 else (36, 34, 188)
+        paper = (236, 234, 237)
+        if reverse:
+            ink, paper = paper, ink
+        cell = image[91:127, left : left + 28 - gap]
+        cell[:] = paper
+        glyph = np.empty((48, 36, 3), np.uint8)
+        glyph[:] = paper
+        cv2.putText(glyph, digit, (2, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.6, ink, 3, cv2.LINE_AA)
+        cell[4:32, 4:19] = cv2.resize(glyph, (15, 28), interpolation=cv2.INTER_AREA)
+    return image
+
+
+def rolling_counter(offset):
+    """Последний барабан идёт от 5 к 6. Полный шаг между цифрами равен 36 пикселям."""
+    image = counter("00090305")
+    next_image = counter("00090306")
+    cell = image[91:127, 284:308]
+    strip = np.vstack([cell, next_image[91:127, 284:308]])
+    cell[:] = strip[offset : offset + 36]
+    return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 96])[1].tobytes()
+
+
 def drum(digits, *, fraction=3, divided=False):
     width = 960
     image = np.full((530, width, 3), (208, 211, 207), np.uint8)

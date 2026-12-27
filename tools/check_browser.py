@@ -9,6 +9,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import urllib.request
@@ -36,6 +37,8 @@ BACKEND = ROOT / "backend"
 PYTHON = BACKEND / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 DESKTOP = {"width": 1366, "height": 900}
 PHONE = {"width": 390, "height": 844}
+sys.path.insert(0, str(BACKEND))
+from samples import rolling_counter
 
 
 def tls(directory):
@@ -463,6 +466,44 @@ def open_scan(page, serial, *, camera=False):
         button(page, "Закрыть камеру").click()
 
 
+def check_transition(page):
+    open_scan(page, "000200")
+    field = page.locator("#reading-value")
+    save = button(page, "Сохранить показание")
+    hint = page.get_by_role("img", name=re.compile("Разряды слева направо"))
+    for offset, display, marker, value in [(12, "00090,305", "5", "90,305"), (18, "00090,30?", "?", "")]:
+        page.locator('.scanner input[type="file"]').set_input_files({
+            "name": "drum.jpg", "mimeType": "image/jpeg", "buffer": rolling_counter(offset)
+        })
+        expect(hint).to_have_text(display, timeout=42000)
+        expect(hint.locator("mark")).to_have_text(marker)
+        expect(field).to_have_value(value)
+        if value:
+            expect(save).to_be_enabled()
+            snap(page, "digit-hint")
+        else:
+            expect(save).to_be_disabled()
+        page.set_viewport_size(PHONE)
+        page.evaluate("window.scrollTo(0, 0)")
+        snap(page, "digit-hint-mobile" if value else "partial-mobile")
+        expect(hint).to_be_in_viewport()
+        page.set_viewport_size({"width": 320, "height": 700})
+        button(page, "Тёмная тема").click()
+        snap(page, "digit-hint-dark" if value else "partial-dark")
+        expect(hint).to_be_in_viewport()
+        button(page, "Светлая тема").click()
+        field.fill("90,306")
+        expect(save).to_be_enabled()
+        expect(hint).to_have_text(display)
+        page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        expect(save).to_be_in_viewport(ratio=1)
+        save.click(trial=True)
+        page.set_viewport_size(DESKTOP)
+        button(page, "Убрать снимок").click()
+        expect(hint).to_have_count(0)
+    print("Барабан между 5 и 6. Проверены подсказка, пустое поле и ручная правка.", flush=True)
+
+
 def check_dials_and_rejection(page):
     open_scan(page, "004815")
     upload = page.locator('.scanner input[type="file"]')
@@ -679,6 +720,7 @@ def walkthrough(directory, origin, admin_password, *, engine="chromium"):
             page.get_by_role("img", name="Динамика потребления").wait_for()
             page.unroute("**/assets/*.js")
             check_history(page)
+            check_transition(page)
             check_dials_and_rejection(page)
             mobile = page_for(True)
             check_mobile(mobile, origin, password, engine)
