@@ -115,16 +115,16 @@ python="$build/backend/.venv/bin/python"
 
 stage "5/8  Установка OpenCode"
 # Берём один нативный пакет из официального @opencode/cli, без скачивания вариантов для musl и других CPU.
-opencode_version=2.5.1
+opencode_version=2.6.7
 if [[ $arch == arm64 ]]; then
     platform=arm64
-    checksum='2CZ0V0Fd5be4B1K+eh9B8UISg+LxifXlwsiOMGCCgZswYeqVrPLu7XbXA0+WYk/sAAC6sydUer8YJxoEJJwMpA=='
+    checksum='AorHS/AjYMOe28JI/EWBVpNLf7eQSMpU8sGf8rK8SENixtiKGtYxPRGdwPvNUVtyf+5tuVgiwmmOiZdiS4K1Ug=='
 elif grep -qw avx2 /proc/cpuinfo; then
     platform=x64
-    checksum='U0NG5ofVscMnoZoDas9NUfZ+6dDc26Tm1yhBBpcR2LioteLzy4dyKjxYVFTFjS0UinqiKLn0iJfbDzG4XUONjg=='
+    checksum='4pfpm0qmYurFPWJe30ev/hw6BTub0mgdLkBgqukTsQxwOh/DIF0erJsB0mSbT6VSMJS8i/ZyHlMOQVAvSfbvRA=='
 else
     platform=x64-baseline
-    checksum='JxxfupVb7E9XwWRkvL8XMy918o0NuBDyoZnEgaBbpjrNiOG6rx4+QNyyNb+iQbFRwuNIGNLCDVzrT6sVQ68Cvg=='
+    checksum='Eyx9g0Exkm1EukCL8FWOSwBVfuNxOUHBJz/hsJjizjj+oBD86utXfJ8cs9ucGoJ+vippZe3UfqFSaQS6+39RmA=='
 fi
 package="@opencode/cli-linux-$platform@$opencode_version"
 printf 'Пакет %s\n' "$package"

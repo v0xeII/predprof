@@ -89,6 +89,14 @@ def cli(options, job, model, args):
         return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
 
 
+def checked_version(result):
+    # Старые копии install.sh также получают актуальные исходники из main.
+    for version in ("2.6.7", "2.5.1"):
+        if not result.returncode and result.stdout.strip() in (version.encode(), f"opencode v{version}".encode()):
+            return version
+    raise RuntimeError("В рабочем окружении bubblewrap ожидается OpenCode 2.6.7 или 2.5.1.")
+
+
 def models_for(options):
     wanted = os.environ.get("OTCHET_MODEL", "")
     if wanted and wanted not in MODELS:
@@ -364,10 +372,8 @@ def main():
             print(line, file=file, flush=True)
 
         try:
-            version = cli(options, JOBS[0], MODELS[0], ["--version"])
-            if version.returncode or version.stdout.strip() not in (b"opencode v2.5.1", b"2.5.1"):
-                raise RuntimeError("Ожидается OpenCode 2.5.1 в рабочем окружении bubblewrap.")
-            log("OpenCode 2.5.1 запущен в изолированном профиле.")
+            version = checked_version(cli(options, JOBS[0], MODELS[0], ["--version"]))
+            log(f"OpenCode {version} запущен в изолированном профиле.")
             models = models_for(options)
             generate_modules(options, models, log)
             log("Все три модуля прошли проверки. Можно начинать полную сборку.")

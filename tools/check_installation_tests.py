@@ -93,6 +93,13 @@ class InstallationChecks(unittest.TestCase):
         for job in generate.JOBS:
             self.assertIn(job.skill, result)
 
+    def test_cli_version_must_match_between_installer_and_dispatcher(self):
+        self.start = self.start.replace("opencode v2.5.1", "opencode v2.6.7")
+        self.change_events(self.log)
+        self.check_result(False)
+        self.change_events(self.log.replace("OpenCode 2.5.1", "OpenCode 2.6.7"))
+        self.check_result(True)
+
     def test_changed_file_or_path_to_another_file(self):
         target = self.build / generate.JOBS[1].target
         foreign = self.base / "outside"

@@ -30,6 +30,17 @@ def loaded(skill=JOBS[0].skill):
 
 
 class Protocol(unittest.TestCase):
+    def test_only_checked_cli_versions(self):
+        for version in ("2.5.1", "2.6.7"):
+            for prefix in ("", "opencode v"):
+                stdout = f"{prefix}{version}\n".encode()
+                result = subprocess.CompletedProcess(["opencode"], 0, stdout, b"")
+                self.assertEqual(generate.checked_version(result), version)
+        for status, value in ((1, b"2.6.7"), (0, b"opencode v2.6.70"), (0, b"2.6.7\nother"),
+                              (0, b"opencode v1.19.5"), (0, b"2.6.7-beta"), (0, b"")):
+            with self.subTest(value=value), self.assertRaises(RuntimeError):
+                generate.checked_version(subprocess.CompletedProcess([], status, value, b""))
+
     def test_only_one_allowed_model_for_all_agents(self):
         for model in MODELS:
             config = config_for(model, JOBS[0].skill)
