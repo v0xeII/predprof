@@ -86,6 +86,14 @@ def test_small_light_drum_under_a_warm_lamp():
     assert result.raw_digits == "00013486" and result.value == Decimal("13.486")
 
 
+def test_faint_drum_behind_hazy_glass():
+    matrix = cv2.getRotationMatrix2D((200, 150), 0, 0.5)
+    scene = cv2.warpAffine(counter(reverse=False), matrix, (400, 300), borderValue=(190, 190, 190))
+    hazy = ((scene.astype(float) - 96) * 0.18 + 151).astype(np.uint8)
+    result = recognize(hazy, SCALE)
+    assert result.raw_digits == "00013486" and result.value == Decimal("13.486")
+
+
 def test_tiny_digits_need_a_closer_image():
     matrix = cv2.getRotationMatrix2D((200, 150), -12, 0.34)
     scene = cv2.warpAffine(counter(reverse=False), matrix, (400, 300), borderValue=(154, 145, 148))

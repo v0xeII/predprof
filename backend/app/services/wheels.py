@@ -158,6 +158,19 @@ def _regions(image, count, decimals):
     light = np.percentile(small[::5, ::5], 92, axis=(0, 1))
     gain = np.clip(222 / (light + 1), 0.70, 2.4).astype(np.float32)
     corrected = np.clip(small * gain, 0, 255).astype(np.uint8)
+    regions = _views(corrected, ratio, count, decimals)
+    if regions:
+        return regions
+
+    # Повторный поиск при затемнении или засветке. Мелкий локальный контраст
+    # должен остаться видимым даже на неравномерно освещённом циферблате.
+    high = cv2.subtract(corrected, cv2.GaussianBlur(corrected, (33, 33), 8), dtype=cv2.CV_32F)
+    high[:, :, 2] += 0.5 * (high[:, :, 2] - high[:, :, 1])
+    local = np.clip(0.45 * corrected.astype(np.float32) + 80 + 1.15 * high, 0, 255).astype(np.uint8)
+    return _views(local, ratio, count, decimals)
+
+
+def _views(corrected, ratio, count, decimals):
     maps = [_centers(corrected, side) for side in (192, 256, 352, 448, 576, 720)]
     regions = []
     # Объединяем карты центров для обычного, близкого и удалённого счётчика.

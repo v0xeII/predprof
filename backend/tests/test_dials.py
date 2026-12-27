@@ -90,6 +90,21 @@ def test_labels_touching_ticks_on_rim():
     assert recognize(frame, scale).value is None
 
 
+def test_small_photo_with_a_closed_rim():
+    # При съёмке с телефона тонкие засечки иногда сливаются в кольцо
+    # вокруг всех подписей. Порядок цифр по-прежнему виден.
+    scale = Scale("multi_dial", 4, 0, "0012", 1)
+
+    def captured(frame):
+        small = cv2.resize(tilted(frame), (320, 112), interpolation=cv2.INTER_AREA)
+        jpeg = cv2.imdecode(np.frombuffer(encode(small), np.uint8), cv2.IMREAD_COLOR)
+        return recognize(jpeg, scale)
+
+    assert captured(dials()).raw_digits == "1346"
+    assert captured(dials(labels=False)).value is None
+    assert captured(dials((1.34, 3.46, 4.65, 6.0))).value is None
+
+
 def test_wide_hands_and_cast_shadows():
     frame = compact_dials((3.42, 4.65, 6.43, 2.45, 1.65), shadow=True)
     scale = Scale("multi_dial", 5, 0, "0012", 1)

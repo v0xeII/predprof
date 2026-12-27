@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Шкалы для съёмки · Отсчёт</title>
+  <style>
+    * { box-sizing: border-box }
+    :root {
+      --ink: #172e28;
+      --muted: #506963;
+      --green: #07745c;
+      --line: #d3dfdb;
+      font: 16px/1.45 Onest, "Segoe UI", Arial, sans-serif;
+      color: var(--ink);
+      background: #f4f7f6;
+      font-variant-numeric: tabular-nums;
+    }
+    body, h1, h2, h3, figure, p { margin: 0 }
+    button, select {
+      font: inherit;
+      color: inherit;
+      background: white;
+      cursor: pointer;
+      border-radius: 9px;
+      border: 1px solid var(--line);
+      padding: 9px 14px;
+      min-height: 44px;
+    }
+    button:enabled:hover { background: #e8f3ee }
+    button:disabled { opacity: .46; cursor: default }
+    button:focus-visible, select:focus-visible { outline: 3px solid var(--green); outline-offset: 3px }
+    svg { width: 20px; height: 20px; vertical-align: middle; fill: none; stroke: currentColor;
+      stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8 }
+    button svg:first-child { margin-right: 6px }
+    header { background: white; border-bottom: 1px solid var(--line) }
+    header > div, main { width: min(1216px, 94%); margin: 0 auto }
+    header > div, .toolbar, .steps, .brand { display: flex; align-items: center; gap: 12px }
+    header > div { min-height: 76px; justify-content: space-between }
+    .brand { font-size: 23px; font-weight: 720; letter-spacing: -.8px; gap: 9px }
+    .brand svg { width: 36px; height: 36px }
+    main { padding: clamp(20px, 4vw, 46px) 0 }
+    h1 { font-size: clamp(27px, 3vw, 38px); line-height: 1.2; letter-spacing: -.9px; font-weight: 700 }
+    main > p { color: var(--muted); margin: 9px 0 25px; max-width: 72ch }
+    #picker, .toolbar, .steps, header button, dialog, .print-title, footer { display: none }
+    .ready header button { display: inline-block }
+    .ready .toolbar, .ready .steps { display: flex }
+    .ready .layout { display: grid; grid-template-columns: 262px minmax(0, 1fr); gap: 32px }
+    .ready nav { display: flex; flex-direction: column; gap: 4px }
+    nav button { display: flex; align-items: center; gap: 12px; text-align: left; background: none;
+      border: none; border-left: 4px solid transparent; border-radius: 0 8px 8px 0; padding: 12px }
+    nav button[aria-current] { border-color: var(--green); background: #dcefe8; color: #075741; font-weight: 650 }
+    nav button img { width: 57px; flex: none }
+    nav h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 20px 0 3px 15px }
+    nav h2:first-child { margin-top: 6px }
+    .toolbar { justify-content: space-between; gap: 8px; margin-bottom: 14px; flex-wrap: wrap }
+    .steps { gap: 7px }
+    .steps button { width: 44px; padding: 0 }
+    .steps button svg:first-child { margin: 0 }
+    .steps output { text-align: center; min-width: 54px; font-weight: 600 }
+    #enlarge { color: white; background: var(--green); font-weight: 600; border-color: var(--green) }
+    #enlarge:hover { background: #055d4a }
+    figure { background: white; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px }
+    figure > img { display: block; width: 100%; height: auto; object-fit: contain; padding: 5% }
+    .ready figure > img { height: clamp(220px, 49vh, 570px); padding: 22px 4% }
+    .ready figure:not(.current), main section > h2 { display: none }
+    figcaption { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 3px 16px;
+      border-top: 1px solid var(--line); padding: 17px 22px 20px }
+    figcaption h3 { font-size: 19px; line-height: 1.35; letter-spacing: -.3px }
+    figcaption small, figcaption p { font-size: 15px; color: var(--muted) }
+    figcaption p { grid-column: 1 / -1 }
+    figcaption b { font-size: 22px; color: #07634f; text-align: right; grid-column: 2; grid-row: 1 / 3 }
+    figcaption b.check { color: #914705; font-size: 17px }
+    dialog[open] { display: grid; border: none; background: white; position: fixed; inset: 0; margin: 0;
+      width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 10px 4vw 4vh;
+      grid-template-rows: auto minmax(0, 1fr); gap: 3vh }
+    dialog button { justify-self: end }
+    dialog img { object-fit: contain; width: 100%; height: 100% }
+    body:has(dialog[open]) { overflow: hidden }
+    @media (max-width: 870px) {
+      header > div, main { width: min(91%, 720px) }
+      .ready .layout { display: block }
+      .ready nav { display: none }
+      .ready #picker { display: block; width: 100%; margin-bottom: 12px; font-weight: 600 }
+      .ready figure > img { height: clamp(154px, 51vw, 380px); padding: 12px }
+      figcaption { display: flex; flex-direction: column; align-items: flex-start; padding: 14px 16px }
+      figcaption h3 { display: none }
+      figcaption b { text-align: left }
+      main > p { margin-bottom: 17px; font-size: 15px }
+    }
+    @media (max-width: 470px) {
+      header > div { min-height: 65px }
+      .brand { font-size: 20px }
+      .brand svg { width: 31px; height: 31px }
+      .toolbar, header button { font-size: 14px }
+      #enlarge, header button { padding: 7px 10px }
+      .steps { gap: 3px }
+      .steps output { min-width: 46px }
+      .toolbar { margin-bottom: 12px }
+    }
+    @page { size: A4 portrait; margin: 13mm 16mm }
+    @media print {
+      :root { background: white; color: #192a26; print-color-adjust: exact }
+      header, main > h1, main > p, .ready nav, .ready #picker, .ready .toolbar, dialog[open] { display: none }
+      main { width: 100%; padding: 0 }
+      .ready .layout { display: block }
+      section { break-after: page; height: 269mm; display: flex; flex-direction: column; justify-content: space-between }
+      section:last-child { break-after: auto }
+      main section > h2, .print-title, footer { display: flex; align-items: center; justify-content: space-between }
+      main section > h2 { font-size: 18pt; line-height: 1.2; padding-bottom: 3mm; border-bottom: .35mm solid #8da49e }
+      .print-title { font-size: 10pt; font-weight: 500; color: var(--muted) }
+      figure, .ready figure:not(.current) { display: block; margin: 0; break-inside: avoid; border: 0 }
+      figure > img, .ready figure > img { width: 100%; height: 84mm; padding: 0 }
+      section:first-of-type figure > img { height: 56mm }
+      figcaption { display: grid; grid-template-columns: 1fr auto; padding: 3mm 0 0; margin: 0; border-top: none; gap: 0 4mm }
+      figcaption > h3 { display: block; font-size: 11pt }
+      figcaption small, figcaption p { font-size: 9.5pt }
+      figcaption b, figcaption b.check { font-size: 13pt; color: var(--ink) }
+      footer { font-size: 9pt; color: var(--muted); border-top: .25mm solid #adbfba; padding-top: 2mm }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="brand">
+        <svg viewBox="0 0 42 42" aria-hidden="true">
+          <rect width="42" height="42" rx="13" fill="#08745e" stroke="none"/>
+          <path d="M8 24a13 13 0 1 1 26 0M21 23l7-7" stroke="white" stroke-width="3.3"/>
+          <circle cx="21" cy="23" r="3" fill="white" stroke="none"/>
+          <path d="M12 30h18" stroke="#bcead4" stroke-width="3.3"/>
+        </svg>Отсчёт
+      </span>
+      <button id="print">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 18H3V9h18v9h-3M6 14h12v7H6zM17 11.5h1"/></svg>
+        Печать · 3 листа
+      </button>
+    </div>
+  </header>
+  <main>
+    <h1>Шкалы для съёмки</h1>
+    <p>Откройте «Съёмку» на телефоне. Направьте камеру на учебный прибор так, чтобы в рамке были видны все разряды без подсказок под шкалой.</p>
+    <div class="layout">
+      <nav aria-label="Учебные приборы"></nav>
+      <div>
+        <select id="picker" aria-label="Выберите шкалу"></select>
+        <div class="toolbar">
+          <div class="steps">
+            <button id="prev" aria-label="Предыдущая шкала">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+            </button>
+            <output id="position" aria-live="polite"></output>
+            <button id="next" aria-label="Следующая шкала">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+          <button id="enlarge" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4h6M14 4h6v6M20 14v6h-6M10 20H4v-6"/></svg>
+            Только шкала
+          </button>
+        </div>
+        <section>
+          <h2>Три замера воды<span class="print-title">Отсчёт · Учебные шкалы</span></h2>
+          <figure>
+            <img src="water-100.jpg" alt="1 января 2026. Вода · 5 целых и 3 дробных разряда. 100,000 м³">
+            <figcaption>
+              <h3>1 января 2026</h3>
+              <small>Вода · 5 целых и 3 дробных разряда</small>
+              <b>100,000 м³</b>
+              <p>Первое показание. Расход появится после второго замера.</p>
+            </figcaption>
+          </figure>
+          <figure>
+            <img src="water-110.jpg" alt="31 января 2026. Вода · 5 целых и 3 дробных разряда. 110,000 м³">
+            <figcaption>
+              <h3>31 января 2026</h3>
+              <small>Вода · 5 целых и 3 дробных разряда</small>
+              <b>110,000 м³</b>
+              <p>За 30 дней израсходовано 10 м³.</p>
+            </figcaption>
+          </figure>
+          <figure>
+            <img src="water-125.jpg" alt="8 марта 2026. Вода · 5 целых и 3 дробных разряда. 125,000 м³">
+            <figcaption>
+              <h3>8 марта 2026</h3>
+              <small>Вода · 5 целых и 3 дробных разряда</small>
+              <b>125,000 м³</b>
+              <p>Для проверки ручной правки замените 125 на 126. За 36 дней получится 16 м³.</p>
+            </figcaption>
+          </figure>
+          <footer>Снимайте по одному табло. Дату каждого замера выберите в форме.<span>1 / 3</span></footer>
+        </section>
+        <section>
+          <h2>Два типа шкал<span class="print-title">Отсчёт · Учебные шкалы</span></h2>
+          <figure>
+            <img src="water-two-colors.jpg" alt="Красные разряды. Вода · 5 целых и 3 дробных разряда. 157,827 м³">
+            <figcaption>
+              <h3>Красные разряды</h3>
+              <small>Вода · 5 целых и 3 дробных разряда</small>
+              <b>157,827 м³</b>
+              <p>Красные цифры после запятой обозначают литры. Для этого примера выберите другой водомер.</p>
+            </figcaption>
+          </figure>
+          <figure>
+            <img src="power-dials-1346.jpg" alt="Четыре стрелки. Электроэнергия · 4 целых разряда. 1 346 кВт·ч">
+            <figcaption>
+              <h3>Четыре стрелки</h3>
+              <small>Электроэнергия · 4 целых разряда</small>
+              <b>1 346 кВт·ч</b>
+              <p>Соседние стрелки идут в разных направлениях. Проверьте каждую цифру слева направо.</p>
+            </figcaption>
+          </figure>
+          <footer>Снимайте в цвете. Все барабаны или циферблаты должны войти в кадр.<span>2 / 3</span></footer>
+        </section>
+        <section>
+          <h2>Сложные кадры<span class="print-title">Отсчёт · Учебные шкалы</span></h2>
+          <figure>
+            <img src="glare.jpg" alt="Блик на стекле. Вода · 5 целых и 3 дробных разряда. Переснять">
+            <figcaption>
+              <h3>Блик на стекле</h3>
+              <small>Вода · 5 целых и 3 дробных разряда</small>
+              <b class="check">Переснять</b>
+              <p>Блик закрывает цифры. Смените угол съёмки или введите показание, если видите его на приборе.</p>
+            </figcaption>
+          </figure>
+          <figure>
+            <img src="dial-boundary.jpg" alt="Между делениями. Электроэнергия · 4 целых разряда. Сверить вручную">
+            <figcaption>
+              <h3>Между делениями</h3>
+              <small>Электроэнергия · 4 целых разряда</small>
+              <b class="check">Сверить вручную</b>
+              <p>Одна из стрелок близка к границе делений. В такой ситуации приложение просит проверить шкалу.</p>
+            </figcaption>
+          </figure>
+          <footer>Сверяйте результат со шкалой. Пропущенная цифра не равна нулю.<span>3 / 3</span></footer>
+        </section>
+      </div>
+    </div>
+  </main>
+  <dialog aria-label="Шкала крупным планом">
+    <button autofocus>Закрыть</button>
+    <img alt="">
+  </dialog>
+  <script>
+    const frames = Array.from(document.querySelectorAll('figure'))
+    const nav = document.querySelector('nav')
+    const picker = document.querySelector('#picker')
+    const previous = document.querySelector('#prev')
+    const next = document.querySelector('#next')
+    const dialog = document.querySelector('dialog')
+    const large = dialog.querySelector('img')
+    const buttons = []
+    let current = 0
+
+    function show(index) {
+      if (index < 0 || index >= frames.length) return
+      frames[current].classList.remove('current')
+      buttons[current].removeAttribute('aria-current')
+      current = index
+      frames[index].classList.add('current')
+      buttons[index].setAttribute('aria-current', 'true')
+      picker.selectedIndex = index
+      document.querySelector('#position').textContent = (index + 1) + ' из ' + frames.length
+      previous.disabled = !index
+      next.disabled = index === frames.length - 1
+      const image = frames[index].querySelector('img')
+      large.src = image.src
+      large.alt = image.alt
+    }
+
+    for (const section of document.querySelectorAll('section')) {
+      const group = document.createElement('optgroup')
+      const title = document.createElement('h2')
+      title.textContent = section.querySelector('h2').firstChild.textContent
+      group.label = title.textContent
+      picker.append(group)
+      nav.append(title)
+      for (const item of section.querySelectorAll('figure')) {
+        const name = item.querySelector('h3').textContent
+        const thumb = item.querySelector('img').cloneNode()
+        thumb.alt = ''
+        const button = document.createElement('button')
+        const index = buttons.length
+        button.append(thumb, name)
+        button.addEventListener('click', () => show(index))
+        buttons.push(button)
+        nav.append(button)
+        group.append(new Option(name, String(index)))
+      }
+    }
+
+    previous.addEventListener('click', () => show(current - 1))
+    next.addEventListener('click', () => show(current + 1))
+    picker.addEventListener('change', () => show(picker.selectedIndex))
+    document.querySelector('#print').addEventListener('click', () => window.print())
+    document.querySelector('#enlarge').addEventListener('click', () => dialog.showModal())
+    dialog.querySelector('button').addEventListener('click', () => dialog.close())
+    document.addEventListener('keydown', event => {
+      if (event.target === picker || event.altKey || event.ctrlKey || event.metaKey) return
+      if (event.key === 'ArrowLeft') show(current - 1)
+      if (event.key === 'ArrowRight') show(current + 1)
+    })
+    show(0)
+    document.body.classList.add('ready')
+  </script>
+</body>
+</html>

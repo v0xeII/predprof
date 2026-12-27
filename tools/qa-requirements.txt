@@ -1,4 +1,4 @@
-# Дополнительно к backend/requirements.txt, только для tools/check_browser.py.
+# Дополнительно к backend/requirements.txt, только для check_browser.py и check_camera.py.
 # Сертификат для временного HTTPS и автоматизация Chromium.
 cryptography>=44,<50
 playwright>=1.55,<2

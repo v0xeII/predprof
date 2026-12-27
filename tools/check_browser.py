@@ -22,6 +22,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from openpyxl import load_workbook
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect, sync_playwright
 
 from billing_receiver import receiver
@@ -51,7 +52,7 @@ def tls(directory):
 
 
 @contextmanager
-def temporary_server(directory):
+def temporary_server(directory, *, expected_receipts=1):
     assert (ROOT / "frontend/dist/index.html").is_file(), "Сначала выполните npm run build"
     assert PYTHON.is_file(), "Подготовьте backend/.venv"
     tls(directory)
@@ -91,7 +92,8 @@ def temporary_server(directory):
             else:
                 raise RuntimeError("API не ответил за отведённое время")
             yield origin, password
-            assert len(listener.receipts) == 1, "Получатель должен принять ровно одну передачу"
+            received = len(listener.receipts)
+            assert received == expected_receipts, f"Передач в биллинг {received}, ожидалось {expected_receipts}"
         finally:
             process.terminate()
             try:
@@ -103,13 +105,17 @@ def temporary_server(directory):
             thread.join(timeout=3)
 
 
-def camera_sample(directory):
+def camera_sample(directory, filename="water-100.jpg", *, width=480, dial=False):
     # Захват через getUserMedia, видеоэлемент, обрезку по рамке и canvas в приложении.
     path = directory / "meter.y4m"
-    panel = cv2.imdecode(np.frombuffer((PHOTOS / "water-100.jpg").read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+    panel = cv2.imdecode(np.frombuffer((PHOTOS / filename).read_bytes(), np.uint8), cv2.IMREAD_COLOR)
     frame = np.full((1080, 1920, 3), (155, 159, 152), np.uint8)
-    panel = cv2.resize(panel, (480, 266), interpolation=cv2.INTER_AREA)
-    frame[420:686, 720:1200] = panel
+    height = round(width * panel.shape[0] / panel.shape[1])
+    panel = cv2.resize(panel, (width, height), interpolation=cv2.INTER_AREA)
+    # Цифры у водомера расположены чуть выше середины корпуса.
+    top = (1080 - height) // 2 + (0 if dial else round(height * .05))
+    left = (1920 - width) // 2
+    frame[top:top + height, left:left + width] = panel
     raw = cv2.cvtColor(frame, cv2.COLOR_BGR2YUV_I420).tobytes()
     with path.open("wb") as stream:
         stream.write(b"YUV4MPEG2 W1920 H1080 F10:1 Ip A1:1 C420jpeg\n")
@@ -195,6 +201,35 @@ def history_export(page, name, expected):
         assert [float(corrected[key]) for key in ["Распознано", "Показание", "Расход"]] == [125, 126, 16]
         assert corrected["Ручной ввод"] == "Да" and corrected["Единица"] == "м³"
         assert corrected["Комментарий"] == "Сверено по фото" and corrected["Аномалии"]
+
+
+def check_camera_examples(page):
+    """Проверяем автономную страницу, которую снимают с другого устройства."""
+    page.goto((PHOTOS / "camera.html").as_uri())
+    page.wait_for_function("Array.from(document.images).every(i => i.complete && i.naturalWidth)")
+    for viewport in (DESKTOP, {"width": 320, "height": 700}):
+        page.set_viewport_size(viewport)
+        if viewport == DESKTOP:
+            button(page, "1 января 2026").click()
+        else:
+            page.get_by_label("Выберите шкалу").select_option(index=0)
+        expect(button(page, "Предыдущая шкала")).to_be_disabled()
+        for i in range(7):
+            if i:
+                button(page, "Следующая шкала").click()
+            expect(page.locator("output")).to_have_text(f"{i + 1} из 7")
+            expect(page.locator("figure:visible")).to_have_count(1)
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        expect(button(page, "Следующая шкала")).to_be_disabled()
+        button(page, "Только шкала").click()
+        page.keyboard.press("ArrowLeft")
+        expect(page.get_by_role("dialog").locator("img")).to_have_attribute("src", re.compile(r"glare\.jpg$"))
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("dialog")).to_have_count(0)
+    page.emulate_media(media="print")
+    expect(page.locator("figure:visible")).to_have_count(7)
+    page.context.close()
+    print("Офлайн-страница, семь шкал и режим печати проверены.", flush=True)
 
 
 def check_recovery(page, origin):
@@ -525,6 +560,7 @@ def walkthrough(directory, origin, admin_password):
             return page
 
         try:
+            check_camera_examples(page_for())
             page = page_for()
             check_recovery(page, origin)
             profile(page, "meter.reader", password, "Марина Петрова")
@@ -550,7 +586,11 @@ def walkthrough(directory, origin, admin_password):
             for index, context in enumerate(browser.contexts):
                 for page in context.pages:
                     if not page.is_closed():
-                        page.screenshot(path=OUT / f"failed-{index}.png")
+                        try:
+                            page.screenshot(path=OUT / f"failed-{index}.png", timeout=3500)
+                        except (PlaywrightError, OSError) as exc:
+                            # Вкладка могла зависнуть. Сохраняем исходную ошибку сценария.
+                            print(f"Не удалось сохранить снимок окна {index} ({type(exc).__name__}).")
             if errors:
                 print(errors)
             raise

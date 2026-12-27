@@ -96,9 +96,13 @@ def _graduation(mask):
     cv2.circle(inside, (128, 128), 112, 255, -1)
     mask = cv2.bitwise_and(mask, inside)
     labels = {}
-    # Внутренние просветы, например в «8», не являются подписями.
-    contours = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
-    for c in contours:
+    # На маленькой фотографии засечки могут замкнуться в кольцо. RETR_CCOMP
+    # сохраняет цифры внутри него отдельными контурами. Дочерние контуры
+    # обозначают просветы в самих цифрах, например в «8».
+    contours, hierarchy = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    for index, c in enumerate(contours):
+        if hierarchy[0, index, 3] >= 0:
+            continue
         x, y, w, h = cv2.boundingRect(c)
         if not (10 <= h <= 46 and 3 <= w <= 37 and w < 1.2*h):
             continue
