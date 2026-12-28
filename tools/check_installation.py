@@ -1,6 +1,7 @@
 """INS-01. Сверка последней установки и трёх модулей без вывода секретов из журнала."""
 import hashlib
 import re
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 # Отдельный скрипт запускается и до появления current. Совпадение с диспетчером проверяет тест.
@@ -33,6 +34,15 @@ def read(path):
     return path.read_bytes()
 
 
+def read_log(path, errors="strict"):
+    # Терминал может сохранить CRLF. Хеши самих модулей считаем по исходным байтам.
+    return read(path).decode("utf-8", errors=errors).replace("\r\n", "\n")
+
+
+def attempt_pattern(skill, target):
+    return re.compile(re.escape(f"{skill} → {target}") + r", попытка [12]/2, модель (.+)")
+
+
 def check_modules(release, generation, phase):
     events = [re.sub("^" + STAMP, "", row) for row in generation.splitlines()]
     require(events and events[-1] == "Все три модуля прошли проверки. Можно начинать полную сборку.",
@@ -41,7 +51,7 @@ def check_modules(release, generation, phase):
     position = 0
     for skill, target, tests in JOBS:
         problem = f"Нет подтверждения для {skill}."
-        start = re.compile(re.escape(f"{skill} → {target}") + r", попытка [12]/2, модель (.+)")
+        start = attempt_pattern(skill, target)
         # После отказа или паузы проверяем именно последнюю попытку по этой задаче.
         attempts = [(i, m[1]) for i, event in enumerate(events) if (m := start.fullmatch(event))]
         require(attempts and attempts[0][0] >= position, problem)
@@ -62,11 +72,62 @@ def check_modules(release, generation, phase):
     return results
 
 
+def lock_held(base):
+    """install.sh и ctl занимают этот файл на время работы. Отсутствующий файл не создаём."""
+    path = base / "install.lock"
+    if not path.is_file() or path.resolve() != path:
+        return None
+    try:
+        import fcntl
+        with path.open("rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+    except (ImportError, OSError):
+        return None
+
+
+def report_generation(base, phase, failed, emit):
+    # Сообщения о квоте из прошлых попыток не описывают текущее состояние.
+    events = [re.sub("^" + STAMP, "", row) for row in phase.splitlines() if row.strip()]
+    for i in reversed(range(len(events))):
+        if events[i].startswith("meter-") and " → " in events[i]:
+            events = events[i:]
+            for skill, target, _ in JOBS:
+                match = attempt_pattern(skill, target).fullmatch(events[0])
+                if match and match[1] in MODELS:
+                    emit(f"Задание {skill} · {match[1]}")
+                    break
+            break
+    if "OpenCode исчерпал квоту бесплатных запросов (HTTP 429)." not in events:
+        return
+    emit("OpenCode сообщил об ограничении квоты (HTTP 429).")
+    retry = next((row for row in reversed(events) if row.startswith("Повтор разрешён после ")), "")
+    match = re.fullmatch(r"Повтор разрешён после (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\.", retry)
+    if not match:
+        return
+    try:
+        deadline = datetime.fromisoformat(match[1])
+        moscow = deadline.astimezone(timezone(timedelta(hours=3)))
+    except (ValueError, OverflowError):
+        return
+    emit(f"Повтор разрешён после {deadline:%Y-%m-%d %H:%M:%S} UTC ({moscow:%Y-%m-%d %H:%M:%S} МСК).")
+    if failed or not events[-1].startswith("Ожидаем сброса квоты."):
+        return
+    held = lock_held(base)
+    if held is False:
+        raise Unconfirmed("Блокировка свободна. Ожидание прервано. После указанного срока запустите bash install.sh.")
+    if held and deadline > datetime.now(timezone.utc):
+        raise Unconfirmed("Автоматический повтор запланирован по журналу. Каталог занят, второй запуск не нужен.")
+
+
 def audit(base, emit):
     latest = max((base / "logs").glob("install-*.log"), key=lambda p: (p.stat().st_mtime_ns, p.name),
                  default=None)
     require(latest, "Журналов установки пока нет.")
-    text = read(latest).decode("utf-8", errors="replace")
+    text = read_log(latest, errors="replace")
     stages = list(re.finditer("^" + STAMP + r"([1-8])/8 ", text, re.M))
     require(stages and [int(m[1]) for m in stages] == list(range(1, len(stages) + 1)),
             "Не удалось восстановить порядок этапов.")
@@ -78,13 +139,11 @@ def audit(base, emit):
     if rev:
         emit(f"Ревизия {rev[1]}")
     finish = re.search("^" + STAMP + r"Установка завершена за (\d+) с\.", text, re.M)
-    if not finish or "Сбой на этапе «" in text:
-        if len(stages) == 6 and "(HTTP 429)" in text:
-            emit("OpenCode сообщил об ограничении квоты (HTTP 429).")
-            retry = re.findall(r"Повтор разрешён после (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\+00:00\.", text)
-            if retry:
-                emit(f"Сервис разрешил повтор после {retry[-1].replace('T', ' ')} UTC.")
-        raise Unconfirmed("Последний запуск прерван." if "Сбой на этапе «" in text
+    failed = "Сбой на этапе «" in text
+    if not finish or failed:
+        if len(stages) == 6:
+            report_generation(base, text[stages[-1].start():], failed, emit)
+        raise Unconfirmed("Последний запуск прерван." if failed
                           else "Процесс ещё идёт или журнал неполный.")
     require(len(stages) == 8 and finish.start() > stages[7].start() and rev and system,
             "Не хватает сведений о запуске.")
@@ -94,7 +153,7 @@ def audit(base, emit):
     require(release.parent == base / "releases" and re.fullmatch(rev[1][:12] + "-[a-zA-Z0-9]{8}", release.name)
             and read(release / "REVISION").strip() == rev[1].encode() and (release / ".activated").is_file(),
             "Сведения о ревизии и активной версии не совпадают.")
-    generation = read(base / "logs" / f"generation-{release.name}.log").decode("utf-8")
+    generation = read_log(base / "logs" / f"generation-{release.name}.log")
     phase = text[stages[5].start():stages[6].start()]
     version = re.search(r"^opencode v(\d+\.\d+\.\d+)$", text, re.M)
     require(version and generation in phase and

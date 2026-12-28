@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import check_installation as proof
@@ -93,6 +94,16 @@ class InstallationChecks(unittest.TestCase):
         for job in generate.JOBS:
             self.assertIn(job.skill, result)
 
+    def test_terminal_line_endings_keep_revision_and_do_not_change_source_checksums(self):
+        terminal = (self.start + self.log + self.end).replace("\n", "\r\n")
+        self.installer.write_bytes(terminal.encode("utf-8"))
+        self.assertIn(self.rev, self.check_result(True))
+        self.gen.write_bytes(self.log.replace("\n", "\r\n").encode("utf-8"))
+        self.assertIn(self.rev, self.check_result(True))
+        target = self.build / generate.JOBS[0].target
+        target.write_bytes(target.read_bytes() + b"\r\n")
+        self.check_result(False)
+
     def test_cli_version_must_match_between_installer_and_dispatcher(self):
         self.start = self.start.replace("opencode v2.5.1", "opencode v2.6.7")
         self.change_events(self.log)
@@ -126,6 +137,69 @@ class InstallationChecks(unittest.TestCase):
         result = self.check_result(False)
         self.assertIn("429", result)
         self.assertIn("12:31:00", result)
+        self.assertIn("15:31:00 МСК", result)
+        self.assertNotIn("Автоматический повтор запланирован", result)
+
+    def wait_log(self, when):
+        skill, target, _ = proof.JOBS[0]
+        self.attempt = self.stamp + f"{skill} → {target}, попытка 1/2, модель {self.model}\n"
+        return (self.start + self.attempt
+                + self.stamp + "OpenCode исчерпал квоту бесплатных запросов (HTTP 429).\n"
+                + self.stamp + f"Повтор разрешён после {when}+00:00.\n"
+                + self.stamp + "Ожидаем сброса квоты. Продолжим автоматически через 1800 с. Осталось пауз 0.\n")
+
+    @unittest.skipUnless(sys.platform == "linux", "Установщик использует flock в Debian")
+    def test_waiting_and_stopped_with_the_same_log(self):
+        import fcntl
+        when = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S")
+        self.installer.write_text(self.wait_log(when), encoding="utf-8")
+        with (self.base / "install.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            waiting = self.check_result(False)
+            self.assertIn("Автоматический повтор запланирован", waiting)
+            self.assertIn("meter-anomalies", waiting)
+            self.assertIn(self.model, waiting)
+            self.assertIn("МСК", waiting)
+        stopped = self.check_result(False)
+        self.assertIn("Блокировка свободна", stopped)
+        self.assertNotIn("Автоматический повтор запланирован", stopped)
+        self.assertEqual(self.installer.read_text(encoding="utf-8"), self.wait_log(when))
+
+    @unittest.skipUnless(sys.platform == "linux", "Запуск ctl и установщик используют один файл блокировки")
+    def test_expired_deadline_or_failure_with_busy_lock_does_not_confirm_a_retry(self):
+        import fcntl
+        future = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S")
+        with (self.base / "install.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for log in (self.wait_log("2000-01-01T22:30:01"),
+                        self.wait_log(future) + "Сбой на этапе «6/8». Код 1. Журнал PRIVATE\n"):
+                with self.subTest(log=log):
+                    self.installer.write_text(log, encoding="utf-8")
+                    report = self.check_result(False)
+                    self.assertIn("429", report)
+                    self.assertNotIn("Автоматический повтор запланирован", report)
+
+    def test_old_quota_warning_does_not_hide_a_new_attempt(self):
+        log = self.wait_log("2026-12-27T23:59:59") + self.attempt + "PRIVATE\n"
+        self.installer.write_text(log, encoding="utf-8")
+        report = self.check_result(False)
+        self.assertNotIn("429", report)
+        self.assertNotIn("23:59:59", report)
+        self.assertNotIn("Автоматический повтор запланирован", report)
+
+    def test_no_lock_or_malformed_deadline_does_not_promise_a_retry(self):
+        path = self.base / "install.lock"
+        for when in ["2026-12-27T23:59:59", "2026-12-99T25:30:15"]:
+            with self.subTest(when=when):
+                log = self.wait_log(when).replace(self.model, "PRIVATE")
+                self.installer.write_text(log, encoding="utf-8")
+                report = self.check_result(False)
+                self.assertIn("429", report)
+                if when == "2026-12-27T23:59:59":
+                    self.assertIn("2026-12-28 02:59:59 МСК", report)
+                self.assertNotIn("25:30:15", report)
+                self.assertNotIn("Автоматический повтор запланирован", report)
+                self.assertFalse(path.exists())
 
     def test_unrelated_log_or_missing_tests(self):
         self.gen.write_text(self.log + "PRIVATE\n", encoding="utf-8")
