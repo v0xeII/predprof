@@ -57,7 +57,9 @@ def check(pw, directory, origin, storage, view, sample):
             locale="ru-RU", timezone_id="Europe/Moscow", ignore_https_errors=True, storage_state=storage,
         )
         errors = []
+        requests = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
+        page.on("request", lambda request: requests.append(request.url) if request.url.endswith("/api/recognitions") else None)
         page.set_default_timeout(12000)
         page.goto(origin)
         open_scan(page, "000481" if dial else "000337", camera=True)
@@ -65,6 +67,17 @@ def check(pw, directory, origin, storage, view, sample):
         expect(shutter).to_be_enabled(timeout=15000)
         playback = page.locator("video")
         page.wait_for_function("document.querySelector('video').currentTime > 0.1")
+        if key == "water-100":
+            # Эмулируем потерю источника после первого кадра. В Chromium при stop()
+            # поток сообщает inactive, даже если сама дорожка не посылает ended.
+            playback.evaluate("v => v.srcObject.getVideoTracks()[0].stop()")
+            expect(page.locator(".camera-error")).to_contain_text("Связь с камерой потеряна")
+            expect(shutter).to_have_count(0)
+            expect(page.locator(".camera-error input[multiple]")).to_have_count(1)
+            assert not requests, "После обрыва камеры на распознавание ушёл пустой кадр"
+            button(page, "Включить снова").tap()
+            expect(shutter).to_be_enabled(timeout=15000)
+            page.wait_for_function("document.querySelector('video').currentTime > 0.1")
         sw, sh, cw, ch = playback.evaluate("v => [v.videoWidth, v.videoHeight, v.clientWidth, v.clientHeight]")
         assert (sw, sh) == sensor, f"Браузер изменил размер потока с {sensor} до {(sw, sh)}"
         track = playback.evaluate_handle("video => video.srcObject.getVideoTracks()[0]")
@@ -73,6 +86,7 @@ def check(pw, directory, origin, storage, view, sample):
         with page.expect_response("**/api/recognitions", timeout=42000) as response:
             shutter.tap()
         assert response.value.status == 201
+        assert len(requests) == 1, "На одно нажатие затвора нужен ровно один запрос OCR"
         page.wait_for_function("track => track.readyState === 'ended'", arg=track)
         size = page.locator(".preview img").evaluate(
             "async img => { await img.decode(); return [img.naturalWidth, img.naturalHeight] }"

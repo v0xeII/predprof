@@ -1,8 +1,46 @@
 import { useRef, useState, useEffect } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Camera, Upload, X, CameraOff, Images, Flashlight } from 'lucide-react';
+import { Camera, Upload, X, CameraOff, Images, Flashlight, RotateCw } from 'lucide-react';
 import { typeLabel } from '../lib/utils';
 import { Button } from './ui/Button';
+
+const cameraErrors = {
+  insecure: 'Для съёмки откройте приложение по HTTPS. Можно выбрать готовую фотографию.',
+  denied: 'Браузер запретил съёмку. Разрешите доступ к камере в настройках сайта или выберите снимок.',
+  unavailable: 'Камера недоступна. Закройте другие приложения с камерой или выберите снимок.',
+  lost: 'Связь с камерой потеряна. Включите её снова или выберите снимок.',
+  failed: 'Не удалось сохранить снимок. Попробуйте ещё раз.',
+};
+
+const cameraHints = {
+  opening: 'Открываем камеру…',
+  paused: 'Камера на паузе',
+  saving: 'Готовим снимок…',
+};
+
+function frameState(source, track) {
+  if (!track || track.readyState !== 'live') return 'lost';
+  if (track.muted) return 'paused';
+  return source.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && source.videoWidth ? 'ready' : 'opening';
+}
+
+function encodeFrame(source, rect, onReady) {
+  // Учитываем object-fit: cover, чтобы на распознавание попала только область рамки.
+  const scale = Math.min(source.videoWidth / source.clientWidth, source.videoHeight / source.clientHeight);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(rect.width * scale);
+  canvas.height = Math.round(rect.height * scale);
+  const context = canvas.getContext('2d');
+  if (!context) return onReady(null);
+  context.drawImage(
+    source,
+    (source.videoWidth - canvas.width) / 2,
+    (source.videoHeight - canvas.height) / 2,
+    canvas.width, canvas.height,
+    0, 0, canvas.width, canvas.height,
+  );
+  canvas.toBlob(onReady, 'image/jpeg', 0.94);
+}
 
 export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary, disabled, meter }) {
   const dial = meter.display_mode === 'multi_dial';
@@ -10,20 +48,22 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
   const video = useRef(null);
   const frame = useRef(null);
   const [open, setOpen] = useState(autoStart);
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
+  const [status, setStatus] = useState('opening');
+  const error = cameraErrors[status];
+  const retry = status === 'lost' || status === 'failed';
 
   useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
+    if (!open || error) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     let stream;
+    let source;
     const stop = () => stream?.getTracks().forEach((track) => track.stop());
+    const lost = () => setStatus('lost');
     async function start() {
-      setError('');
-      setReady(false);
       setTorch(null);
       if (!window.isSecureContext) {
-        setError('Для съёмки откройте приложение по HTTPS. Можно выбрать готовую фотографию.');
+        setStatus('insecure');
         return;
       }
       try {
@@ -37,68 +77,64 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
           },
           audio: false,
         });
-        if (cancelled) return stop();
-        video.current.srcObject = stream;
-        if (stream.getVideoTracks()[0]?.getCapabilities?.().torch) setTorch(false);
+        if (signal.aborted) return stop();
+        source = video.current;
+        const track = stream.getVideoTracks()[0];
+        if (!source || !track || track.readyState !== 'live') return lost();
+        const update = () => {
+          const state = frameState(source, track);
+          setStatus(current => current === 'saving' ? current : state);
+        };
+        stream.addEventListener('inactive', lost, { signal });
+        track.addEventListener('ended', lost, { signal });
+        track.addEventListener('mute', update, { signal });
+        track.addEventListener('unmute', update, { signal });
+        source.addEventListener('canplay', update, { signal });
+        source.srcObject = stream;
+        if (track.getCapabilities?.()?.torch) setTorch(false);
       } catch (reason) {
-        if (cancelled) return;
-        setError(reason.name === 'NotAllowedError'
-          ? 'Браузер запретил съёмку. Разрешите доступ к камере в настройках сайта или выберите снимок.'
-          : 'Камера недоступна. Закройте другие приложения с камерой или выберите снимок.');
+        if (signal.aborted) return;
+        setStatus(reason.name === 'NotAllowedError' ? 'denied' : 'unavailable');
       }
     }
     start();
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (source && source.srcObject === stream) source.srcObject = null;
       stop();
     };
-  }, [open]);
+  }, [open, error]);
 
   async function toggleTorch() {
     const track = video.current?.srcObject?.getVideoTracks()[0];
     if (!track) return;
     try {
       await track.applyConstraints({ advanced: [{ torch: !torch }] });
-      setTorch(!torch);
+      if (video.current?.srcObject?.getVideoTracks()[0] === track) setTorch(!torch);
     } catch {
-      setTorch(null);
+      if (video.current?.srcObject?.getVideoTracks()[0] === track) setTorch(null);
     }
   }
 
   function capture() {
     const source = video.current;
-    if (!source?.videoWidth) return;
-    const canvas = document.createElement('canvas');
-    // Account for object-fit: cover so OCR sees the area inside the guide.
-    const rect = frame.current.getBoundingClientRect();
-    const scale = Math.min(
-      source.videoWidth / source.clientWidth,
-      source.videoHeight / source.clientHeight,
-    );
-    canvas.width = Math.round(rect.width * scale);
-    canvas.height = Math.round(rect.height * scale);
-    canvas
-      .getContext('2d')
-      .drawImage(
-        source,
-        (source.videoWidth - canvas.width) / 2,
-        (source.videoHeight - canvas.height) / 2,
-        canvas.width,
-        canvas.height,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
-    canvas.toBlob(
-      (blob) => {
-        if (!blob) return setError('Не удалось сохранить снимок. Попробуйте ещё раз.');
+    const stream = source?.srcObject;
+    const track = stream?.getVideoTracks()[0];
+    const state = frameState(source, track);
+    if (state !== 'ready') return setStatus(state);
+    setStatus('saving');
+    try {
+      encodeFrame(source, frame.current.getBoundingClientRect(), blob => {
+        // Пока браузер кодировал JPEG, пользователь мог закрыть окно и открыть камеру заново.
+        if (video.current !== source || source.srcObject !== stream) return;
+        if (track.readyState !== 'live') return setStatus('lost');
+        if (!blob) return setStatus('failed');
         setOpen(false);
         onFilesSelected([new File([blob], 'Снимок.jpg', { type: 'image/jpeg' })]);
-      },
-      'image/jpeg',
-      0.94,
-    );
+      });
+    } catch {
+      setStatus('failed');
+    }
   }
 
   function select(e) {
@@ -126,7 +162,10 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
 
   return (
     <div className="capture-actions">
-      <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Root open={open} onOpenChange={next => {
+        setStatus('opening');
+        setOpen(next);
+      }}>
         <Dialog.Trigger asChild>
           <Button disabled={disabled} variant={secondary ? 'secondary' : 'primary'}>
             <Camera size={19} />
@@ -143,12 +182,18 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
             <Dialog.Close aria-label="Закрыть камеру">
               <X />
             </Dialog.Close>
-            <video ref={video} playsInline autoPlay muted onCanPlay={() => setReady(true)} />
+            <video ref={video} playsInline autoPlay muted />
             {error ? (
               <div className="camera-error">
                 <CameraOff size={32} />
-                <p>{error}</p>
-                <label className="btn primary">
+                <p role="alert">{error}</p>
+                {retry && (
+                  <Button variant="primary" onClick={() => setStatus('opening')}>
+                    <RotateCw size={18} />
+                    Включить снова
+                  </Button>
+                )}
+                <label className={retry ? 'btn secondary' : 'btn primary'}>
                   <Camera size={18} />
                   Камера телефона
                   <input
@@ -170,12 +215,8 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
                   <span>{meter.location}</span>
                 </div>
                 <div ref={frame} className={'camera-frame' + (dial ? ' multi' : '')}>
-                  <div className="camera-tip">
-                    {ready
-                      ? dial
-                        ? 'Поместите циферблаты в рамку'
-                        : 'Поместите все цифры в рамку'
-                      : 'Открываем камеру…'}
+                  <div className="camera-tip" aria-live="polite">
+                    {cameraHints[status] ?? (dial ? 'Поместите циферблаты в рамку' : 'Поместите все цифры в рамку')}
                   </div>
                 </div>
                 <label className="camera-gallery" title="Выбрать фото">
@@ -204,7 +245,7 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
                   type="button"
                   className="shutter"
                   aria-label="Сделать снимок"
-                  disabled={!ready}
+                  disabled={status !== 'ready'}
                   onClick={capture}
                 />
               </>
