@@ -52,6 +52,50 @@ it('keeps the selected date and comment before the first upload and rejects a fu
   expect(screen.getByText('Сохранить показание').disabled).toBe(true);
 });
 
+it('replaces only the unreadable file and preserves adjacent photos and the manual reading', async () => {
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL(file) { return 'blob:' + file.name; }
+    static revokeObjectURL() {}
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const read = vi.spyOn(readingsApi, 'readPhotos').mockImplementation(async (_m, files, _signal, receive) => {
+    files.forEach((file, i) => receive(i, file.name === 'broken.jpg'
+      ? {ok: false, error: 'Не удалось открыть фото.'}
+      : {ok: true, recognized_value: Number(file.name.split('.')[0]), recognition_id: file.name}));
+  });
+  const file = name => new File(['снимок'], name + '.jpg', { type: 'image/jpeg' });
+  const draft = { current: null };
+  render(<MemoryRouter><ScanPage meters={[meter]} readings={[]} draft={draft} /></MemoryRouter>);
+  const select = (name, ...files) => fireEvent.change(screen.getByLabelText(name), {target: {files}});
+  const change = (name, value) => fireEvent.change(screen.getByLabelText(name), {target: {value}});
+  select('Загрузить фото', file('100'), file('broken'), file('125'));
+  fireEvent.click(await screen.findByText('Фото 2'));
+  const first = draft.current.queue[0];
+  const third = draft.current.queue[2];
+  fireEvent.error(await screen.findByRole('img', { name: /Фото счётчика/ }));
+  expect(screen.queryByRole('button', { name: 'Увеличить снимок' })).toBeNull();
+  expect(screen.queryByText('Выделить шкалу')).toBeNull();
+  expect(screen.getByText('broken.jpg')).toBeTruthy();
+  change('Показание, м³', '111,000');
+  change('Дата снятия', '2026-01-31');
+  change('Комментарий', 'Переснял');
+  select('Другое фото', file('110'));
+  await waitFor(() => expect(draft.current.queue[1].recognized_value).toBe(110));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1][1].map(f => f.name)).toEqual(['110.jpg']);
+  expect(confirm).not.toHaveBeenCalled();
+  expect(draft.current.queue[0]).toBe(first);
+  expect(draft.current.queue[2]).toBe(third);
+  expect(draft.current.queue[1]).toMatchObject({
+    value: '111,000', comment: 'Переснял', date: '2026-01-31', recognition_id: '110.jpg',
+  });
+  expect(screen.getByRole('button', {name: 'Увеличить снимок'})).toBeTruthy();
+  expect(screen.getByText('Выделить шкалу')).toBeTruthy();
+  select('Другое фото', file('100'), file('110'));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(draft.current.queue).toHaveLength(3);
+});
+
 it.each([
   [false, null, '', '00090,30?', '?'],
   [true, 90.305, '90,305', '00090,305', '5'],

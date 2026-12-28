@@ -2,7 +2,7 @@ import { UnavailableMeter } from '../components/UnavailableMeter';
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { scanQueue } from '../lib/scanQueue';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertCircle, CalendarDays, Check, ChevronDown, History, ScanLine, X, LoaderCircle } from 'lucide-react';
+import { AlertCircle, CalendarDays, Check, ChevronDown, History, ImageOff, ScanLine, X, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { readingsApi, isDemo } from '../api/client';
 import { ScaleGuide } from '../components/ScaleGuide';
@@ -290,6 +290,10 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     );
   }
   function loadFiles(files) {
+    if (files.length === 1 && canReplaceFile) {
+      replacePhoto({ file: files[0] }, item.value);
+      return;
+    }
     const firstUpload = queue.length === 1 && !item.file && !item.example && !item.value;
     if (!firstUpload && !confirmReplace()) return;
     const next = files.map(emptyReading);
@@ -301,7 +305,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   function example(mode) {
     start(mode ? [{ ...emptyReading(), example: mode, pending: true }] : [emptyReading()]);
   }
-  function cropPhoto(fragment, manualValue) {
+  function replacePhoto(fragment, manualValue) {
     if (session.snapshot().saving || !session.open) return;
     const next = {
       ...emptyReading(fragment.file),
@@ -313,6 +317,9 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     };
     setError('');
     setQueue(rows => rows.map(row => row.localId === item.localId ? next : row));
+  }
+  function previewFailed() {
+    setQueue(rows => rows.map(row => row.localId === item.localId ? { ...row, previewFailed: true } : row));
   }
   function removePhoto() {
     pending.current.delete(item.localId);
@@ -367,7 +374,9 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   const manual = valid && value !== item.recognized_value;
   const reviewing = Boolean(item.file || item.example || item.value);
   const hasImage = Boolean(item.file || item.example);
-  const canPreview = item.file && item.file.size <= MAX_PHOTO_BYTES;
+  const canPreview = item.file && item.file.size <= MAX_PHOTO_BYTES && !item.previewFailed;
+  const canReplaceFile = item.file && !item.pending && !item.recognition_id && !item.unconfirmed &&
+    !item.ok && (item.error || item.previewFailed);
   function update(fields) {
     setError('');
     setQueue((prev) => prev.map((r, i) => (i === index ? { ...r, ...fields } : r)));
@@ -547,8 +556,13 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                     <X size={18} />
                   </button>
                 </div>
-                {(!item.file || canPreview) && (
-                  <MeterVisual key={item.localId} item={item} meter={meter} />
+                {!item.file || canPreview ? (
+                  <MeterVisual key={item.localId} item={item} meter={meter} onPreviewError={previewFailed} />
+                ) : (
+                  <div className="unreadable-photo">
+                    <ImageOff size={18} aria-hidden="true" />
+                    <bdi>{item.file.name}</bdi>
+                  </div>
                 )}
                 {!compactStatus && status}
                 {canPreview && !(isDemo && meter.display_mode === 'multi_dial') && (
@@ -557,8 +571,11 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                     demo={isDemo}
                     dial={meter.display_mode === 'multi_dial'}
                     disabled={saving || item.pending}
-                    onCrop={cropPhoto}
+                    onCrop={replacePhoto}
                   />
+                )}
+                {canReplaceFile && queue.length > 1 && (
+                  <small>Выберите одно фото для замены. Остальные останутся в очереди.</small>
                 )}
                 {!isDemo && !item.pending && !item.recognition_id && (
                   <small className="mt-1">При ручном вводе этот снимок не сохранится.</small>

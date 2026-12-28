@@ -180,7 +180,7 @@ Set-Location ..
 .\backend\.venv\Scripts\python.exe -B tools/summarize_water_tests.py
 ```
 
-Локально прошли 58 тестов Vitest и 180 тестов pytest. Диспетчер OpenCode прошёл 21 проверку, [расчёт статистики распознавания](../tools/summarize_water_tests.py) — пять. Клиент для работы с API собрался. Тестовый клиент Starlette выводит предупреждение о будущей смене библиотеки HTTP.
+Локально прошли 59 тестов Vitest и 180 тестов pytest. Диспетчер OpenCode прошёл 21 проверку, [расчёт статистики распознавания](../tools/summarize_water_tests.py) — пять. Клиент для работы с API собрался. Тестовый клиент Starlette выводит предупреждение о будущей смене библиотеки HTTP.
 
 Для проверки браузера дополнительно нужны Playwright с Chromium и `cryptography` для временного сертификата. Эти пакеты не входят в установку на ВМ. Тест запускает собственный Uvicorn, использует одноразовую базу и приёмник на локальном порту.
 
@@ -190,10 +190,13 @@ Set-Location ..
 .\backend\.venv\Scripts\python.exe -m pip install -r tools/qa-requirements.txt
 .\backend\.venv\Scripts\python.exe -m playwright install chromium
 .\backend\.venv\Scripts\python.exe -X utf8 tools/check_browser.py
+.\backend\.venv\Scripts\python.exe -X utf8 tools/check_queue.py
 .\backend\.venv\Scripts\python.exe -X utf8 tools/check_camera.py
 ```
 
 [Сценарий Chromium](../tools/check_browser.py) сохраняет изображения экранов и выгрузки в `output/qa/`. В контрольном прогоне ошибок JavaScript не было. При изменении интерфейса сверьте также [проверки состояний](FRONTEND_AUDIT.md). Контрольные фотографии воспроизводятся скриптом [samples.py](../backend/samples.py). Они не дают оценки точности на реальных приборах.
+
+[Тест очереди и одновременного ввода](../tools/check_queue.py) запускает два профиля на одной временной базе. При загрузке трёх файлов сервер отвечает 201, 415 и 201. Замена [повреждённого снимка](images/queue-error.png) вызывает один дополнительный запрос. Когда владелец сохраняет 112 м³, администратор получает [предупреждение об изменении истории](images/stale-reading.png). После подтверждения 126 м³ в истории ровно три записи, последний расход равен 14 м³.
 
 Для проверки в двух других движках Playwright установите их отдельно. Снимки и выгрузки попадут в `output/qa/firefox/` и `output/qa/webkit/`. В Firefox 159 вместо физической камеры в форму поступает видеопоток из canvas. В WebKit 27.2 имитируется недоступность устройства, затем в поле «Камера телефона» передаётся файл. Оба способа дали 100,000 м³ с последующим сохранением снимка.
 
@@ -201,6 +204,8 @@ Set-Location ..
 .\backend\.venv\Scripts\python.exe -m playwright install firefox webkit
 .\backend\.venv\Scripts\python.exe -X utf8 tools/check_browser.py --browser firefox
 .\backend\.venv\Scripts\python.exe -X utf8 tools/check_browser.py --browser webkit
+.\backend\.venv\Scripts\python.exe -X utf8 tools/check_queue.py --browser firefox
+.\backend\.venv\Scripts\python.exe -X utf8 tools/check_queue.py --browser webkit
 ```
 
 [Отдельная проверка камеры](../tools/check_camera.py) передаёт семь учебных примеров через `getUserMedia` по HTTPS. Для горизонтального потока 1920 × 1080 проверены окна 390 × 844, 844 × 390, 320 × 620 и 568 × 320. Для двух вертикальных окон дополнительно проверены камеры 1080 × 1920 и 720 × 1280. Во всех шести сочетаниях пять чисел совпали, для блика и пограничного положения стрелки осталось пустое поле. Скрипт проверяет разрешение потока, соответствие размеров JPEG видимой рамке и остановку камеры после каждого из 42 снимков. Кадры остаются черновиками. Передач в биллинг не было.

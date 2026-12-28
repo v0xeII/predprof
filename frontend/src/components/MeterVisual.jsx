@@ -3,7 +3,7 @@ import { Expand, X } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ScaleGuide } from './ScaleGuide';
 
-export function MeterVisual({ meter, item }) {
+export function MeterVisual({ meter, item, onPreviewError }) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
     if (!item.file) return;
@@ -15,7 +15,7 @@ export function MeterVisual({ meter, item }) {
     return (
       <Dialog.Root>
         <Dialog.Trigger className="preview" type="button" aria-label="Увеличить снимок">
-          <img src={url} alt={'Фото счётчика № ' + meter.serial_number} />
+          <img src={url} alt={'Фото счётчика № ' + meter.serial_number} onError={onPreviewError} />
           <Expand size={18} />
         </Dialog.Trigger>
         <Dialog.Portal>

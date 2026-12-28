@@ -31,7 +31,7 @@ def decode(data: bytes):
     except Image.DecompressionBombError as exc:
         raise ApiError(413, "file_too_large", "Слишком большое разрешение фото.") from exc
     except UnidentifiedImageError as exc:
-        raise ApiError(415, "unsupported_image", "Выберите фото JPEG, PNG, WebP или BMP.") from exc
+        raise ApiError(415, "unsupported_image", "Не удалось открыть фото. Проверьте файл и его формат.") from exc
     except (OSError, ValueError, SyntaxError, EOFError) as exc:
         raise ApiError(422, "validation_error", "Не удалось открыть фото. Проверьте файл.") from exc
 

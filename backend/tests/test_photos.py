@@ -200,7 +200,9 @@ def test_manual_dial(client, meter):
 
 def test_limits_and_file_validation(client, meter, monkeypatch, stub):
     check(upload(client, b""), 422, "validation_error")
-    check(upload(client, b"wrong type"), 415, "unsupported_image")
+    unreadable = upload(client, b"wrong type")
+    check(unreadable, 415, "unsupported_image")
+    assert "Не удалось открыть фото" in unreadable.json()["error"]["message"]
     check(upload(client, sample()[:100]), 422, "validation_error")
     with monkeypatch.context() as patch:
         patch.setattr(config, "MAX_UPLOAD_SIZE_BYTES", 30)

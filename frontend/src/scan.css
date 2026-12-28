@@ -304,6 +304,23 @@
   color: var(--color-negative);
   background: var(--color-negativebg);
 }
+.unreadable-photo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  color: var(--color-soft);
+  background: var(--color-subtle);
+  border-radius: 10px;
+  font-size: 14px;
+}
+.unreadable-photo svg {flex: none;}
+.unreadable-photo bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .preview {
   position: relative;
   display: block;
