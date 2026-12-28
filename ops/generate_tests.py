@@ -102,6 +102,53 @@ class Protocol(unittest.TestCase):
         self.assertEqual(error.exception.wait, 2)
         self.assertNotIn("PRIVATE", str(error.exception))
 
+    def test_limit_log_only_reports_explicit_public_codes(self):
+        for kind, status, expected in (
+            ("provider.free-limit", 429, "HTTP 429, provider.free-limit"),
+            ("provider.free-limit", None, "provider.free-limit"),
+            ("provider.rate-limit", 429, "HTTP 429, provider.rate-limit"),
+            ("provider.rate-limit", None, "provider.rate-limit"),
+            ("provider.quota", 429, "HTTP 429, provider.quota"),
+            ("provider.PRIVATE", 429, "HTTP 429"),
+            (["PRIVATE"], 429, "HTTP 429"),
+            (None, 429, "HTTP 429"),
+        ):
+            error = {"type": kind, "status": status, "message": "PRIVATE", "response": {"body": "PRIVATE"}}
+            with self.subTest(kind=kind, status=status):
+                limit = generate.quota_error([{"type": "error", "error": error}], interrupted=False)
+                self.assertEqual(str(limit), f"OpenCode отклонил запрос ({expected}).")
+                self.assertEqual(limit.wait, 60)
+
+    def test_second_explicit_limit_can_change_model_only_after_the_deadline(self):
+        for kind in ("provider.rate-limit", "provider.free-limit"):
+            for choices in ([MODELS[0]], [MODELS[0], MODELS[2]]):
+                calls = []
+
+                def refuse(options, job, model, args):
+                    calls.append(model)
+                    return events({"type": "error", "error": {"type": kind, "status": 429, "retryAfterMs": 3041}})
+
+                with self.subTest(kind=kind, choices=choices), tempfile.TemporaryDirectory() as work, \
+                        patch.object(generate, "cli", side_effect=refuse), \
+                        patch.object(generate.time, "sleep", side_effect=calls.append):
+                    options = Namespace(build=Path(work), source=Path(__file__).resolve().parents[1])
+                    with self.assertRaisesRegex(RuntimeError, "Повторный отказ"):
+                        generate.generate(options, JOBS[0], choices.copy(), lambda line: None,
+                                          pauses=generate.QuotaPauses(2))
+                    self.assertEqual(calls, [MODELS[0], 5, MODELS[0], 5, choices[-1]])
+
+    def test_a_change_of_error_type_does_not_replace_the_model(self):
+        types = ("provider.free-limit", "provider.rate-limit", "provider.free-limit", "provider.quota")
+        replies = [events({"type": "error", "error": {"status": 429, "type": t}}) for t in types]
+        with tempfile.TemporaryDirectory() as work, patch.object(generate.time, "sleep") as pause, \
+                patch.object(generate, "cli", side_effect=replies) as request:
+            options = Namespace(build=Path(work), source=Path(__file__).resolve().parents[1])
+            with self.assertRaisesRegex(RuntimeError, "Все паузы использованы"):
+                generate.generate(options, JOBS[0], list(MODELS), lambda line: None,
+                                  pauses=generate.QuotaPauses(3))
+        self.assertEqual([call.args[2] for call in request.call_args_list], [MODELS[0]] * 4)
+        self.assertEqual(pause.call_count, 3)
+
     def test_terminal_quota_takes_priority_over_invalid_tool_or_incomplete_events(self):
         failed_skill = {"type": "tool_use", "part": {"tool": "skill", "state": {"status": "error"}}}
         stream = events(failed_skill, {"type": "error", "error": {"status": 429, "retryAfterMs": 3851000}}, status=1)

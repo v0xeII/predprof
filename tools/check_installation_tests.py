@@ -187,6 +187,46 @@ class InstallationChecks(unittest.TestCase):
         self.assertNotIn("23:59:59", report)
         self.assertNotIn("Автоматический повтор запланирован", report)
 
+    def test_limit_report_uses_only_the_type_recorded_by_cli(self):
+        for kind in ("provider.free-limit", "provider.rate-limit", "provider.quota", "provider.PRIVATE", None):
+            with self.subTest(kind=kind):
+                error = {"type": kind, "status": 429, "message": "PRIVATE"}
+                limit = generate.quota_error([{"type": "error", "error": error}], interrupted=False)
+                log = self.wait_log("2026-12-27T23:59:59").replace(
+                    "OpenCode исчерпал квоту бесплатных запросов (HTTP 429).", str(limit))
+                self.installer.write_text(log, encoding="utf-8")
+                report = self.check_result(False)
+                self.assertIn("HTTP 429", report)
+                self.assertIn("23:59:59", report)
+                if kind in ("provider.free-limit", "provider.rate-limit", "provider.quota"):
+                    self.assertIn(kind, report)
+                else:
+                    self.assertNotIn("квот", report.lower())
+                self.assertNotIn("PRIVATE", report)
+
+    def test_legacy_429_does_not_prove_a_free_limit(self):
+        self.installer.write_text(self.wait_log("2026-12-27T23:59:59"), encoding="utf-8")
+        report = self.check_result(False)
+        self.assertIn("HTTP 429", report)
+        self.assertNotIn("квот", report.lower())
+
+    @unittest.skipUnless(sys.platform == "linux", "Установщик использует flock в Debian")
+    def test_new_limit_log_and_automatic_retry_without_http_code(self):
+        import fcntl
+        when = (datetime.now(timezone.utc) + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M:%S")
+        for kind in ("provider.free-limit", "provider.rate-limit"):
+            error = {"type": kind, "retryAfterMs": 1799000}
+            limit = generate.quota_error([{"type": "error", "error": error}], interrupted=False)
+            log = self.wait_log(when).replace("OpenCode исчерпал квоту бесплатных запросов (HTTP 429).", str(limit))
+            log = log.replace("Ожидаем сброса квоты.", "Ожидаем повтора.")
+            self.installer.write_text(log, encoding="utf-8")
+            with self.subTest(kind=kind), (self.base / "install.lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                report = self.check_result(False)
+                self.assertIn(kind, report)
+                self.assertNotIn("HTTP 429", report)
+                self.assertIn("Автоматический повтор запланирован", report)
+
     def test_no_lock_or_malformed_deadline_does_not_promise_a_retry(self):
         path = self.base / "install.lock"
         for when in ["2026-12-27T23:59:59", "2026-12-99T25:30:15"]:

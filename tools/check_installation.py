@@ -101,9 +101,27 @@ def report_generation(base, phase, failed, emit):
                     emit(f"Задание {skill} · {match[1]}")
                     break
             break
-    if "OpenCode исчерпал квоту бесплатных запросов (HTTP 429)." not in events:
+    # Старые версии называли любой HTTP 429 исчерпанием бесплатной квоты.
+    # Причину можно уточнить только по типу из нового журнала.
+    messages = {
+        "OpenCode исчерпал квоту бесплатных запросов (HTTP 429).":
+            "В старом журнале OpenCode указан HTTP 429 без типа ограничения.",
+        "OpenCode отклонил запрос (HTTP 429).": "OpenCode вернул HTTP 429 без уточнения причины.",
+        "OpenCode отклонил запрос (provider.free-limit).":
+            "OpenCode сообщил о лимите бесплатных запросов (provider.free-limit).",
+        "OpenCode отклонил запрос (HTTP 429, provider.free-limit).":
+            "OpenCode сообщил о лимите бесплатных запросов (HTTP 429, provider.free-limit).",
+        "OpenCode отклонил запрос (provider.rate-limit).":
+            "OpenCode ограничил частоту запросов (provider.rate-limit).",
+        "OpenCode отклонил запрос (HTTP 429, provider.rate-limit).":
+            "OpenCode ограничил частоту запросов (HTTP 429, provider.rate-limit).",
+        "OpenCode отклонил запрос (HTTP 429, provider.quota).":
+            "OpenCode сообщил об ограничении квоты (HTTP 429, provider.quota).",
+    }
+    message = next((messages[row] for row in reversed(events) if row in messages), None)
+    if not message:
         return
-    emit("OpenCode сообщил об ограничении квоты (HTTP 429).")
+    emit(message)
     retry = next((row for row in reversed(events) if row.startswith("Повтор разрешён после ")), "")
     match = re.fullmatch(r"Повтор разрешён после (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00)\.", retry)
     if not match:
@@ -114,7 +132,7 @@ def report_generation(base, phase, failed, emit):
     except (ValueError, OverflowError):
         return
     emit(f"Повтор разрешён после {deadline:%Y-%m-%d %H:%M:%S} UTC ({moscow:%Y-%m-%d %H:%M:%S} МСК).")
-    if failed or not events[-1].startswith("Ожидаем сброса квоты."):
+    if failed or not events[-1].startswith(("Ожидаем повтора.", "Ожидаем сброса квоты.")):
         return
     held = lock_held(base)
     if held is False:

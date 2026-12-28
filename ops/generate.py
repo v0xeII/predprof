@@ -48,9 +48,10 @@ JOBS = (
 class Unavailable(Rejected):
     """Отказ модели. При ограничении квоты нельзя сразу повторять запрос."""
 
-    def __init__(self, message, wait=0):
+    def __init__(self, message, wait=0, limit_type=None):
         super().__init__(message)
         self.wait = wait
+        self.limit_type = limit_type
 
 
 def config_for(model, skill):
@@ -137,7 +138,7 @@ def quota_error(events, *, interrupted):
             continue
         error = event.get("error")
         if not isinstance(error, dict) or not (
-            error.get("status") == 429 or error.get("type") == "provider.free-limit"
+            error.get("status") == 429 or error.get("type") in ("provider.free-limit", "provider.rate-limit")
         ):
             return None
         delay = error.get("retryAfterMs")
@@ -156,8 +157,15 @@ def quota_error(events, *, interrupted):
             delay = 60_000
         if delay >= 10**13:
             raise RuntimeError("OpenCode передал слишком большой срок сброса квоты. Повторите установку позже.")
-        return Unavailable("OpenCode исчерпал квоту бесплатных запросов (HTTP 429).",
-                           wait=math.ceil(delay / 1000))
+        # 429 сам по себе не объясняет причину. Из ответа берём только известные коды.
+        kind = error.get("type")
+        if kind not in ("provider.free-limit", "provider.rate-limit", "provider.quota"):
+            kind = None
+        codes = ["HTTP 429"] if error.get("status") == 429 else []
+        if kind:
+            codes.append(kind)
+        return Unavailable(f"OpenCode отклонил запрос ({', '.join(codes)}).",
+                           wait=math.ceil(delay / 1000), limit_type=kind)
     return None
 
 
@@ -276,11 +284,11 @@ class QuotaPauses:
         retry = datetime.fromtimestamp(math.ceil(time.time()) + seconds, timezone.utc)
         log(f"Повтор разрешён после {retry.isoformat(timespec='seconds')}.")
         if seconds > MAX_QUOTA_WAIT:
-            raise RuntimeError("Квота недоступна более двух часов. Повторите установку позже.")
+            raise RuntimeError("OpenCode просит подождать более двух часов. Повторите установку позже.")
         if not self.remaining:
-            raise RuntimeError(f"Повторный отказ по квоте для {job.skill}. Все паузы использованы.")
+            raise RuntimeError(f"Повторный отказ OpenCode для {job.skill}. Все паузы использованы.")
         self.remaining -= 1
-        log(f"Ожидаем сброса квоты. Продолжим автоматически через {delay} с. Осталось пауз {self.remaining}.")
+        log(f"Ожидаем повтора. Продолжим автоматически через {delay} с. Осталось пауз {self.remaining}.")
         time.sleep(delay)
 
 
@@ -292,6 +300,7 @@ def generate(options, job, models, log, *, pauses=None):
     if pauses is None:
         pauses = QuotaPauses(1)
     attempt = 1
+    previous_limit = None
     while attempt <= 2:
         model = models[0]
         wrote = False
@@ -332,7 +341,17 @@ def generate(options, job, models, log, *, pauses=None):
             target.unlink()
         if isinstance(failure, Unavailable) and failure.wait:
             pauses.wait(job, failure.wait, log)
+            # Не меняем модель до срока повтора, при неизвестной причине 429
+            # или если при запуске через OTCHET_MODEL выбран один вариант.
+            if (len(models) > 1 and failure.limit_type in ("provider.free-limit", "provider.rate-limit")
+                    and failure.limit_type == previous_limit):
+                models.pop(0)
+                log(f"После двух ограничений выбрана следующая разрешённая модель {models[0]}.")
+                previous_limit = None
+            else:
+                previous_limit = failure.limit_type
             continue
+        previous_limit = None
         if attempt == 2:
             raise RuntimeError(f"Две неудачные попытки {job.skill}. Установка прервана.")
         if isinstance(failure, Unavailable):
