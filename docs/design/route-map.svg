@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     viewBox="0 0 500 510" role="img" aria-labelledby="name description">
+  <title id="name">Маршрут обхода</title>
+  <desc id="description">Учебная схема. Выбран дом 7 на Лесной. Далее дом 9 на Лесной, дома 12 и 14 на Садовой.</desc>
+  <defs>
+    <g id="grove" fill="#9ccbb0">
+      <circle r="6"/><circle cx="10" cy="5" r="4"/>
+      <circle cx="5" cy="14" r="5"/><circle cx="-6" cy="9" r="3"/>
+    </g>
+    <g id="court" fill="#cdd8d3">
+      <path d="M0 0h60v13H13v22H0zm0 50h14v19h38v13H0zm71-50h13v30H71zm-8 43h21v39H70V56h-7z"/>
+      <rect x="28" y="27" width="21" height="10" rx="1"/>
+      <rect x="28" y="47" width="10" height="9" rx="1"/>
+      <use xlink:href="#grove" x="51" y="43"/>
+    </g>
+    <path id="streets" d="M-80 169H590M-80 338H590M326-100V208Q326 218 336 228L370 262Q380 272 380 282V610"/>
+    <path id="bridge" d="M-30 169H130M-30 338H130"/>
+    <path id="route" d="M136 169H314Q326 169 326 181V208Q326 218 336 228L370 262Q380 272 380 282V326Q380 338 368 338H160"/>
+  </defs>
+  <rect width="500" height="510" fill="#e8eee8"/>
+  <g transform="rotate(-11 250 255)">
+    <path fill="#c3e3cb" d="M-100-100H108V84Q108 126 86 166T100 298Q126 338 126 382V610H-100Z
+      M351 38H474V140H351zM187 361H359V490H187zM410 218H570V312H410z"/>
+    <g fill="none" stroke="#fff">
+      <path stroke-width="8" d="M-70 27H594M-70 488H594M173 338V610M362 338V488M115-100V169M221-100V169M482-100V169M368 258H110V169M214 169V338M-100 420H106M-100 274H48M-100 80H69M518 169V600M326 210H590"/>
+      <path stroke-width="3" d="M191 368L355 480M193 480L352 368M355 38L473 138M355 138L472 38M445 212L518 284M399 298L504 211M231 399H315V453H231Z"/>
+    </g>
+    <path stroke="#fff" stroke-width="5" fill="none" d="M97-50V70C97 151-8 144 77 264S92 405 112 590"/>
+    <path stroke="#a9d8e6" stroke-width="48" fill="none" d="M63-90V44C63 137-49 140 38 282S57 402 74 585"/>
+    <path stroke="#c6e8ed" stroke-width="4" fill="none" d="M49 8V44C49 114-24 146 1 232M5 245C27 308 87 336 54 462"/>
+    <g fill="#cdd8d3">
+      <use xlink:href="#court" x="125" y="43"/>
+      <use xlink:href="#court" x="232" y="42"/>
+      <use xlink:href="#court" x="490" y="47"/>
+      <use xlink:href="#court" x="120" y="186" transform="translate(0 41) scale(1 .8)"/>
+      <use xlink:href="#court" x="229" y="186" transform="translate(0 41) scale(1 .8)"/>
+      <use xlink:href="#court" x="398" y="373"/>
+      <path d="M118-36h69v44h-15v-25h-54zm100-6h60v57h-15v-35h-45zM360-20h65V2h-65z
+        M135 271h62v12h-62zm0 19h28v18h-28zm44 0h18v18h-18z
+        M227 268h27v33h-27zm34 0h60v12h-60zm0 21h60v12h-60z
+        M108 365h49v26h-49zm7 43h42v12h-42zm-4 18h18v42h-18zm32 0h14v42h-14z
+        M227 501h78v21h-78zm96 0h27v42h-27zm78 0h77v43h-16v-28h-61z"/>
+    </g>
+    <g>
+      <use xlink:href="#grove" x="374" y="76"/><use xlink:href="#grove" x="396" y="55"/>
+      <use xlink:href="#grove" x="445" y="101"/><use xlink:href="#grove" x="461" y="67"/>
+      <use xlink:href="#grove" x="424" y="63"/><use xlink:href="#grove" x="411" y="107"/>
+      <use xlink:href="#grove" x="209" y="388"/><use xlink:href="#grove" x="256" y="373"/>
+      <use xlink:href="#grove" x="341" y="407"/><use xlink:href="#grove" x="332" y="459"/>
+      <use xlink:href="#grove" x="242" y="457"/><use xlink:href="#grove" x="202" y="438"/>
+      <use xlink:href="#grove" x="285" y="450"/><use xlink:href="#grove" x="272" y="414"/>
+      <use xlink:href="#grove" x="420" y="235"/><use xlink:href="#grove" x="467" y="267"/>
+      <use xlink:href="#grove" x="440" y="279"/><use xlink:href="#grove" x="480" y="226"/>
+      <use xlink:href="#grove" x="81" y="131"/><use xlink:href="#grove" x="65" y="201"/>
+      <use xlink:href="#grove" x="86" y="228"/><use xlink:href="#grove" x="94" y="256"/>
+      <use xlink:href="#grove" x="109" y="298"/><use xlink:href="#grove" x="12" y="315"/>
+    </g>
+    <g fill="none">
+      <use xlink:href="#streets" stroke="#fff" stroke-width="26"/>
+      <use xlink:href="#bridge" stroke="#a6bcb9" stroke-width="29"/>
+      <use xlink:href="#bridge" stroke="#fff" stroke-width="25"/>
+      <use xlink:href="#route" stroke="#006650" stroke-width="8"/>
+    </g>
+    <g font-family="Segoe UI,Arial,sans-serif" fill="#385c53" font-size="18" font-weight="600"
+       text-anchor="middle">
+      <text x="206" y="149">Лесная</text>
+      <text x="259" y="319">Садовая</text>
+    </g>
+    <g fill="white" stroke="#006650" stroke-width="4">
+      <circle cx="136" cy="169" r="34" fill="#006650" fill-opacity=".16" stroke="none"/>
+      <circle cx="136" cy="169" r="24" fill="#006650" stroke="white"/>
+      <circle cx="278" cy="169" r="19"/>
+      <circle cx="317" cy="338" r="19"/>
+      <circle cx="160" cy="338" r="19"/>
+    </g>
+    <g fill="#005540" font-family="Segoe UI,Arial,sans-serif" font-size="18" font-weight="700" text-anchor="middle">
+      <text transform="translate(136 169) rotate(11)" y="8" fill="#fff" font-size="23">7</text>
+      <text transform="translate(278 169) rotate(11)" y="6">9</text>
+      <text transform="translate(317 338) rotate(11)" y="6">12</text>
+      <text transform="translate(160 338) rotate(11)" y="6">14</text>
+    </g>
+  </g>
+</svg>

@@ -25,6 +25,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('opens an empty reading and only shows the demo scale after selecting a scenario', async () => {
+  const draft = { current: null };
+  vi.spyOn(readingsApi, 'recognize').mockResolvedValue([{ ok: true, recognized_value: 0 }]);
+  render(<MemoryRouter><ScanPage meters={[meter]} readings={[]} draft={draft} /></MemoryRouter>);
+  expect(screen.queryByText('Учебная шкала')).toBeNull();
+  expect(screen.getByLabelText('Показание, м³').value).toBe('');
+  expect(screen.getByRole('button', { name: 'Сфотографировать' }).disabled).toBe(false);
+  expect(screen.getByLabelText('Загрузить фото').multiple).toBe(true);
+  fireEvent.change(screen.getByLabelText('Сценарий демо'), { target: { value: 'ok' } });
+  expect(await screen.findByText('00000,000 м³')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Убрать снимок' }));
+  expect(screen.queryByText('Учебная шкала')).toBeNull();
+  expect(screen.getByLabelText('Показание, м³').value).toBe('');
+});
+
 it('keeps the selected date and comment before the first upload and rejects a future day', async () => {
   vi.stubGlobal('URL', class extends URL {
     static createObjectURL() { return 'blob:sample'; }
@@ -125,6 +140,12 @@ it.each([
     const field = screen.getByLabelText('Показание, м³');
     expect(field.value).toBe(value);
     expect(screen.getByText('Сохранить показание').disabled).toBe(!ok);
+    if (ok) {
+      fireEvent.click(screen.getByRole('button', { name: 'Исправить' }));
+      expect(document.activeElement).toBe(field);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([5, 6]);
+      expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(mark);
+    }
     fireEvent.change(field, { target: { value: '90,306' } });
     expect(hint.textContent).toBe(display);
     fireEvent.submit(field.form);

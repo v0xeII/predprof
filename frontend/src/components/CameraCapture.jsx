@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Camera, Upload, X, CameraOff, Images, Flashlight, RotateCw } from 'lucide-react';
+import { Camera, Upload, ArrowLeft, CameraOff, Images, Zap, RotateCw } from 'lucide-react';
 import { typeLabel } from '../lib/utils';
 import { Button } from './ui/Button';
 
@@ -17,6 +17,17 @@ const cameraHints = {
   paused: 'Камера на паузе',
   saving: 'Готовим снимок…',
 };
+
+function cameraGuide(meter) {
+  const count = meter.scale_digits + meter.decimal_digits;
+  const few = count >= 2 && count <= 4;
+  if (meter.display_mode === 'multi_dial') {
+    if (count === 1) return 'Снимите циферблат целиком, ноль вверху';
+    return `Снимите все ${count} ${few ? 'циферблата' : 'циферблатов'}, нули вверху`;
+  }
+  if (count === 1) return 'Поместите цифру в рамку';
+  return `Снимите все ${count} ${few ? 'цифры' : 'цифр'}, включая нули слева`;
+}
 
 function frameState(source, track) {
   if (!track || track.readyState !== 'live') return 'lost';
@@ -44,6 +55,7 @@ function encodeFrame(source, rect, onReady) {
 
 export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary, disabled, meter }) {
   const dial = meter.display_mode === 'multi_dial';
+  const framingHint = cameraGuide(meter);
   const [torch, setTorch] = useState(null);
   const video = useRef(null);
   const frame = useRef(null);
@@ -146,7 +158,7 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
   }
 
   const upload = (
-    <label className="btn secondary">
+    <label className="btn secondary" title="JPEG, PNG, WebP или BMP до 15 МиБ">
       <Upload size={18} />
       {hasImage ? 'Другое фото' : 'Загрузить фото'}
       <input
@@ -176,11 +188,9 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70" />
           <Dialog.Content className="viewfinder">
             <Dialog.Title className="sr-only">Камера</Dialog.Title>
-            <Dialog.Description className="sr-only">
-              {dial ? 'Поместите циферблаты в рамку' : 'Поместите все цифры в рамку'}
-            </Dialog.Description>
-            <Dialog.Close aria-label="Закрыть камеру">
-              <X />
+            <Dialog.Description className="sr-only">{framingHint}</Dialog.Description>
+            <Dialog.Close aria-label="Закрыть камеру" className="camera-back">
+              <ArrowLeft />
             </Dialog.Close>
             <video ref={video} playsInline autoPlay muted />
             {error ? (
@@ -209,14 +219,12 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
             ) : (
               <>
                 <div className="camera-meter">
-                  <strong>
-                    {typeLabel(meter.meter_type)} · № {meter.serial_number}
-                  </strong>
-                  <span>{meter.location}</span>
+                  <strong>№ {meter.serial_number}</strong>
+                  <span>{meter.location} · {typeLabel(meter.meter_type)}</span>
                 </div>
                 <div ref={frame} className={'camera-frame' + (dial ? ' multi' : '')}>
                   <div className="camera-tip" aria-live="polite">
-                    {cameraHints[status] ?? (dial ? 'Поместите циферблаты в рамку' : 'Поместите все цифры в рамку')}
+                    {cameraHints[status] ?? framingHint}
                   </div>
                 </div>
                 <label className="camera-gallery" title="Выбрать фото">
@@ -238,7 +246,7 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
                     aria-pressed={torch}
                     aria-label="Фонарик"
                   >
-                    <Flashlight size={22} />
+                    <Zap size={22} fill={torch ? 'currentColor' : 'none'} />
                   </button>
                 )}
                 <button

@@ -1,88 +1,66 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useDashboard } from '../lib/useDashboard';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Search,
+  ListFilter,
   ChevronDown,
   X,
-  CheckCircle2,
-  Clock3,
-  SlidersHorizontal,
-  CalendarDays,
   Camera,
   ChevronLeft,
   ChevronRight,
-  Upload,
+  ImagePlus,
   TriangleAlert,
   Plus,
   PencilLine,
 } from 'lucide-react';
-import { ResourceIcon } from '../components/ui/Badge';
-import { newestFirst, readingDay, hasDraft, formatRuNumber, unitForType } from '../lib/utils';
+import { hasDraft, formatRuNumber, formatRuDate, needsWideReading, readingDay, unitForType, typeLabel } from '../lib/utils';
 
-const states = [
-  ['normal', 'В норме'],
+const groups = [
   ['check', 'На проверку'],
-  ['missing', 'Без показаний'],
+  ['missing', 'Осталось снять'],
+  ['normal', 'В норме'],
 ];
 
-function Progress({ rows, filter, setFilter }) {
-  const total = rows.length;
-  const counts = states.map(([key]) => rows.filter((row) => row.status === key).length);
-  const done = total - counts[2];
+function JournalSearch({ query, setQuery }) {
+  const [editing, setEditing] = useState(false);
+  const trigger = useRef(null);
+  const input = useRef(null);
+  const expanded = editing || !!query;
+  useEffect(() => {
+    if (editing) input.current?.focus();
+  }, [editing]);
+
+  function close() {
+    if (query) setQuery('');
+    setEditing(false);
+    trigger.current?.focus();
+  }
+
   return (
-    <section className="progress-panel" aria-label="Ход обхода">
-      <img className="quarter" src="/quarter.svg" alt="" />
-      {!total ? (
-        <div className="round-start">
-          <h2>Первый обход</h2>
-          <p>
-            Добавьте счётчик воды или электроэнергии. Укажите адрес, заводской номер и число разрядов на
-            шкале.
-          </p>
-          <Link className="btn primary" to="/meters?add=1">
-            <Plus size={19} />
-            Добавить прибор
-          </Link>
-        </div>
-      ) : (
-        <div className="progress-summary">
-          <h2>Показания сняты</h2>
-          <div className="progress-count">
-            <strong>
-              {done} из {total}
-            </strong>
-            <span>{total % 10 === 1 && total % 100 !== 11 ? 'прибора' : 'приборов'}</span>
-          </div>
-          <div className="progress-track" aria-hidden="true">
-            {states.map(
-              ([key], i) => counts[i] > 0 && <span className={key} key={key} style={{ flex: counts[i] }} />
-            )}
-          </div>
-          <div className="legend" role="group" aria-label="Фильтр по статусу">
-            {states.map(([key, label], i) => (
-              <button
-                key={key}
-                className={key}
-                aria-pressed={filter === key}
-                disabled={!counts[i]}
-                onClick={() => setFilter(key === filter ? '' : key)}
-              >
-                <i />
-                <span>{label}</span>
-                <b>{counts[i]}</b>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </section>
+    <>
+      <button className="search-toggle" ref={trigger} aria-expanded={expanded}
+        aria-controls="journal-search" aria-label={expanded ? 'Закрыть поиск' : 'Открыть поиск'}
+        onClick={() => expanded ? close() : setEditing(true)}>
+        {expanded ? <X size={20} /> : <Search size={20} />}
+      </button>
+      <div className="search-field" id="journal-search">
+        <Search size={20} />
+        <input ref={input} value={query} placeholder="Адрес или номер"
+          aria-label="Поиск по адресу, номеру или владельцу" onChange={e => setQuery(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Escape') close(); }} />
+        {query && <button aria-label="Очистить поиск" onClick={() => {
+          setEditing(true);
+          setQuery('');
+          input.current.focus();
+        }}><X size={18} /></button>}
+      </div>
+    </>
   );
 }
 
 function statusText(reading) {
-  if (!reading) return 'Нет показаний';
-  const issues = reading.anomalies || [];
-  if (!issues.length) return 'В норме';
+  const issues = reading.anomalies;
   const spike = issues.find(a => a.anomaly_type === 'consumption_spike');
   const period = issues.find(a => ['period_too_long', 'period_too_short'].includes(a.anomaly_type));
   const labels = [];
@@ -96,229 +74,173 @@ function statusText(reading) {
   if (period) {
     const days = period.details?.interval_days;
     const interval = days == null ? 'Интервал' : days + '\u00a0дн.';
-    labels.push(!labels.length && days != null ? 'Интервал ' + interval : interval);
+    labels.push(days == null ? interval : 'Интервал ' + interval);
   }
-  return labels.join(' · ') || 'На проверку';
+  return labels.length ? labels.map(label => <span key={label}>{label}</span>) : 'На проверку';
 }
 
-function MeterRow({ meter, reading, status, admin }) {
-  const unit = unitForType(meter.meter_type);
-  const format = (value) => formatRuNumber(value, meter.decimal_digits);
-  const delta = reading?.consumption_delta;
-  const date =
-    reading &&
-    new Date(reading.reading_date).toLocaleDateString('ru-RU', {
-      day: 'numeric',
-      month: 'long',
-      timeZone: 'Europe/Moscow',
-    });
+function Amounts({ reading, unit, format, review }) {
+  const spike = reading.anomalies?.find(a => a.anomaly_type === 'consumption_spike');
+  const before = spike?.details?.previous_delta;
+  const corrected = review && reading.is_manual_override && reading.recognized_value != null
+    && reading.recognized_value !== reading.final_value;
   return (
-    <Link className="meter-row" to={`/${reading ? 'history' : 'scan'}?meterId=${meter.id}`}>
-      <ResourceIcon type={meter.meter_type} />
-      <div className="place">
-        {meter.location}
-        <small>
-          № {meter.serial_number}
-          {admin && meter.owner_name && ' · ' + meter.owner_name}
-        </small>
-      </div>
-      <span className="when">{date || '—'}</span>
-      <div className="value">
-        {reading ? (
-          <>
-            {reading.is_manual_override && <PencilLine size={14} aria-label="Ручная правка" />}
-            {format(reading.final_value)} <span>{unit}</span>
-          </>
-        ) : (
-          '—'
-        )}
-      </div>
-      <div className="consumption">
-        {delta != null ? (
-          <>
-            {format(delta)} <span>{unit}</span>
-          </>
-        ) : (
-          '—'
-        )}
-      </div>
-      <span className={'status ' + status} title={reading?.anomalies?.map((a) => a.message).join(' · ')}>
-        {status === 'check' ? (
-          <TriangleAlert size={15} />
-        ) : status === 'missing' ? (
-          <Clock3 size={15} />
-        ) : (
-          <CheckCircle2 size={15} />
-        )}
-        {statusText(reading)}
+    <div className="entry-amounts">
+      {reading.consumption_delta != null && (
+        <span className="entry-delta">
+          <span className="amount-label">Расход </span>
+          <strong>{format(reading.consumption_delta)} {unit}</strong>
+          {before != null && <small>Было {format(before)} {unit}</small>}
+        </span>
+      )}
+      <span className="entry-value">
+        <span className="amount-label">Показание </span>
+        <strong>{format(reading.final_value)} {unit}</strong>
+        {corrected && <small>Распознано {format(reading.recognized_value)}</small>}
       </span>
-      <ChevronRight className="next" size={18} />
-    </Link>
+    </div>
+  );
+}
+
+function MeterRow({ meter, reading, previous, status, admin, pending }) {
+  const unit = unitForType(meter.meter_type);
+  const format = value => formatRuNumber(value, meter.decimal_digits);
+  const scan = '/scan?meterId=' + meter.id;
+  const action = pending ? 'К черновику' : 'Снять показания';
+  const review = status === 'check';
+  return (
+    <li className="reading-entry" data-long={needsWideReading(reading, meter.decimal_digits) || undefined}>
+      <Link className="meter-row" state={!reading && !pending ? { manualEntry: true } : null} to={reading
+        ? `/history?meterId=${meter.id}&readingId=${reading.id}` : scan}>
+        <div className="entry-meter">
+          <b className="place">{meter.location}</b>
+          <small id={'meter-info-' + meter.id}>
+            <span>{typeLabel(meter.meter_type)} № {meter.serial_number}</span>
+            {reading && <time dateTime={readingDay(reading.reading_date)}>{formatRuDate(reading.reading_date)}</time>}
+            {reading?.is_manual_override && <PencilLine size={14} aria-label="Ручная правка" />}
+            {admin && meter.owner_name && <span>{meter.owner_name}</span>}
+          </small>
+          {review && (
+            <span className="status check" title={reading.anomalies.map(a => a.message).join('\n')}>
+              <TriangleAlert size={16} /><span>{statusText(reading)}</span>
+            </span>
+          )}
+          {!reading && (
+            <small className="entry-previous">
+              {previous
+                ? 'Было ' + format(previous.final_value) + ' ' + unit + ' · ' + formatRuDate(previous.reading_date)
+                : 'Нет показаний'}
+            </small>
+          )}
+        </div>
+        {reading && <Amounts reading={reading} format={format} unit={unit} review={review} />}
+        {review && <span className="row-action">Сверить <ChevronRight size={17} /></span>}
+        {!reading && !pending && <span className="row-action">Ввести вручную</span>}
+      </Link>
+      <Link className={'entry-camera' + (pending ? ' resume' : '')}
+        aria-label={action + ' · ' + meter.location} title={action}
+        aria-describedby={'meter-info-' + meter.id}
+        to={pending ? scan : scan + '&camera=1'}>
+        {pending ? <><PencilLine size={18} />Черновик</> : <><Camera size={20} />{!reading && 'Снять'}</>}
+      </Link>
+    </li>
+  );
+}
+
+function TaskGroup({ status, label, rows, filter, setFilter, admin, draftId }) {
+  if (!rows.length) return null;
+  const selected = filter === status;
+  return (
+    <section className={'task-group ' + status} aria-labelledby={'group-' + status}>
+      <h2 id={'group-' + status}>
+        <button aria-pressed={selected} onClick={() => setFilter(selected ? '' : status)}
+          title={selected ? 'Показать все группы' : 'Показать только эту группу'}>
+          {label} <span>{rows.length}</span>
+          {selected ? <X size={17} /> : <ListFilter size={17} />}
+        </button>
+      </h2>
+      <ul className="entries">
+        {rows.map(row => (
+          <MeterRow key={row.meter.id} {...row} admin={admin} pending={draftId === row.meter.id} />
+        ))}
+      </ul>
+    </section>
   );
 }
 
 export default function DashboardPage({ meters, readings, draft, user }) {
   const navigate = useNavigate();
-  const [month, setMonth] = useState(() => {
-    const latest = readings.filter((r) => meters.some((m) => m.id === r.meter_id)).sort(newestFirst)[0];
-    return new Date(readingDay(latest?.reading_date).slice(0, 7) + '-01T12:00:00');
-  });
-  const [filter, setFilter] = useState('');
-  const [query, setQuery] = useState('');
-  const [kind, setKind] = useState('');
-  function reset() {
-    setFilter('');
-    setQuery('');
-    setKind('');
+  const { month, shift, filter, setFilter, kind, setKind, query, setQuery,
+    reset, rows, shown, filtered } =
+    useDashboard(meters, readings, user);
+
+  if (!meters.length) {
+    return (
+      <section className="round-start">
+        <h1>Первый обход</h1>
+        <p>Добавьте счётчик воды или электроэнергии. Понадобятся адрес, заводской номер и число разрядов на шкале.</p>
+        <Link className="btn primary" to="/meters?add=1"><Plus size={19} />Добавить прибор</Link>
+      </section>
+    );
   }
-  function shift(n) {
-    setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
-    setFilter('');
+
+  const done = rows.filter(row => row.reading).length;
+  const complete = rows.every(row => row.status === 'normal');
+  const draftId = hasDraft(draft?.current) ? draft.current.meterId : null;
+  // Без однозначного выбора сделаем привязку файла на экране съёмки.
+  function upload(event) {
+    const files = Array.from(event.target.files);
+    event.target.value = '';
+    if (!files.length) return;
+    if (hasDraft(draft.current) && !window.confirm('Заменить несохранённые снимки и правки?')) return;
+    const meterId = shown.length === 1 ? shown[0].meter.id : null;
+    draft.current = { files, meterId };
+    navigate(meterId ? '/scan?meterId=' + meterId : '/scan');
   }
-  const latest = new Map();
-  for (const r of readings) {
-    const date = new Date(readingDay(r.reading_date) + 'T12:00:00');
-    if (date.getMonth() !== month.getMonth() || date.getFullYear() !== month.getFullYear()) continue;
-    const prev = latest.get(r.meter_id);
-    if (!prev || newestFirst(r, prev) < 0) latest.set(r.meter_id, r);
-  }
-  const rows = meters
-    .map((meter) => {
-      const reading = latest.get(meter.id);
-      return {
-        meter,
-        reading,
-        status: !reading ? 'missing' : reading.anomalies?.length ? 'check' : 'normal',
-      };
-    })
-    .sort((a, b) => {
-      if (a.status !== b.status)
-        return (
-          ['check', 'missing', 'normal'].indexOf(a.status) - ['check', 'missing', 'normal'].indexOf(b.status)
-        );
-      return a.reading
-        ? newestFirst(a.reading, b.reading)
-        : a.meter.location.localeCompare(b.meter.location, 'ru');
-    });
-  const term = query.trim().toLocaleLowerCase('ru');
-  const shown = rows.filter(
-    ({ status, meter }) =>
-      (!filter || status === filter) &&
-      (!kind || kind === meter.meter_type) &&
-      [meter.location, meter.serial_number, meter.owner_name].some((value) =>
-        value?.toLocaleLowerCase('ru').includes(term)
-      )
-  );
-  const filtered = Boolean(filter || term || kind);
 
   return (
-    <>
-      <div className="page-title round-toolbar">
-        <h1>
-          Обход<span> приборов</span>
-        </h1>
-        {meters.length > 0 && (
-          <>
-            <div className="period">
-              <button aria-label="Предыдущий месяц" onClick={() => shift(-1)}>
-                <ChevronLeft size={17} />
-              </button>
-              <span aria-live="polite">
-                <CalendarDays size={17} />
-                {month.toLocaleDateString('ru-RU', { month: 'long' })} {month.getFullYear()}
-              </span>
-              <button aria-label="Следующий месяц" onClick={() => shift(1)}>
-                <ChevronRight size={17} />
-              </button>
-            </div>
-            <div className="capture-actions">
-              <label className="btn secondary">
-                <Upload size={18} />
-                Загрузить фото
-                <input
-                  className="sr-only"
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files);
-                    if (files.length) {
-                      e.target.value = '';
-                      if (
-                        hasDraft(draft.current) &&
-                        !window.confirm('Заменить несохранённые снимки и правки?')
-                      )
-                        return;
-                      draft.current = { files };
-                      navigate('/scan');
-                    }
-                  }}
-                />
-              </label>
-              <Link className="btn primary" to="/scan?camera=1">
-                <Camera size={19} />
-                <span className="camera-wide">Снять показания</span>
-                <span className="camera-short">Камера</span>
-              </Link>
-            </div>
-          </>
+    <div className="reading-home">
+      <header className="reading-head">
+        <div className="month-nav">
+          <div aria-live="polite">
+            <h1>{month.toLocaleDateString('ru-RU', { month: 'long' })} {month.getFullYear()}</h1>
+            <p>Снято <strong>{done} из {rows.length}</strong>{complete && ' · Обход завершён'}</p>
+          </div>
+          <button aria-label="Предыдущий месяц" onClick={() => shift(-1)}><ChevronLeft size={21} /></button>
+          <button aria-label="Следующий месяц" onClick={() => shift(1)}><ChevronRight size={21} /></button>
+        </div>
+        <div className="journal-tools">
+          <label className="kind-filter">
+            <span aria-hidden="true">{kind ? typeLabel(kind) : 'Все ресурсы'}</span>
+            <ChevronDown size={18} />
+            <select aria-label="Ресурс" value={kind} onChange={e => setKind(e.target.value)}>
+              <option value="">Все ресурсы</option>
+              <option value="water">Вода</option>
+              <option value="electricity">Электроэнергия</option>
+            </select>
+          </label>
+          <JournalSearch query={query} setQuery={setQuery} />
+          <label className="btn import-readings" title="Загрузить фото">
+            <ImagePlus size={21} />
+            <span>Загрузить фото</span>
+            <input type="file" className="sr-only" multiple accept="image/*" onChange={upload} />
+          </label>
+        </div>
+      </header>
+      <section className="reading-list" aria-label="Журнал показаний">
+        {filtered && (
+          <div className="match-count">
+            <span role="status">В списке {shown.length} из {rows.length}</span>
+            <button className="link" onClick={reset}>Сбросить</button>
+          </div>
         )}
-      </div>
-      <Progress rows={rows} filter={filter} setFilter={setFilter} />
-      {meters.length > 0 && (
-        <section className="paper ledger">
-          <div className="journal-head">
-            <h2>Журнал показаний</h2>
-            {filtered && (
-              <button className="link" onClick={reset}>
-                Сбросить
-              </button>
-            )}
-            <div className="journal-tools">
-              <div className="search-field">
-                <Search size={18} />
-                <input
-                  className="ui-input"
-                  value={query}
-                  placeholder="Адрес или номер"
-                  aria-label="Поиск по адресу, номеру или владельцу"
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-                {query && (
-                  <button aria-label="Очистить поиск" onClick={() => setQuery('')}>
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
-              <label className="kind-filter">
-                <SlidersHorizontal size={17} />
-                <span>{kind === 'water' ? 'Вода' : kind ? 'Электроэнергия' : 'Все ресурсы'}</span>
-                <ChevronDown size={16} />
-                <select aria-label="Ресурс" value={kind} onChange={(e) => setKind(e.target.value)}>
-                  <option value="">Все ресурсы</option>
-                  <option value="water">Вода</option>
-                  <option value="electricity">Электроэнергия</option>
-                </select>
-              </label>
-            </div>
-          </div>
-          <div className="meter-row column-head" aria-hidden="true">
-            <span className="place">Место установки</span>
-            <span>Дата</span>
-            <span>Показание</span>
-            <span>Расход</span>
-            <span>Статус</span>
-          </div>
-          {shown.map((row) => (
-            <MeterRow key={row.meter.id} {...row} admin={user?.role === 'admin'} />
-          ))}
-          {!shown.length && (
-            <div className="empty" role="status">
-              Приборов с такими параметрами нет.
-            </div>
-          )}
-        </section>
-      )}
-    </>
+        {groups.map(([status, label]) => (
+          <TaskGroup key={status} status={status} label={label}
+            rows={shown.filter(row => row.status === status)} filter={filter} setFilter={setFilter}
+            admin={user?.role === 'admin'} draftId={draftId} />
+        ))}
+        {!shown.length && <div className="empty" role="status">Таких приборов нет. Измените поиск или сбросьте фильтры.</div>}
+      </section>
+    </div>
   );
 }

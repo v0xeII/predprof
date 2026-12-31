@@ -34,6 +34,7 @@ export function ConsumptionChart({ data, threshold, decimals, unit, selected, on
   const [range, setRange] = useState(null);
   const step = axisStep(data, threshold);
   const percent = value => (value / (step * 4)) * 100 + '%';
+  const sameYear = data[0]?.fullDate.slice(-4) === data.at(-1)?.fullDate.slice(-4);
 
   function showRange(viewport) {
     const column = viewport.firstElementChild?.getBoundingClientRect().width;
@@ -76,11 +77,11 @@ export function ConsumptionChart({ data, threshold, decimals, unit, selected, on
         <svg role="img" aria-label="Динамика потребления" className="chart-grid" width="100%" height="100%">
           {[0, 25, 50, 75, 100].map(level => (
             <line key={level} x2="100%" y1={level + '%'} y2={level + '%'}
-              stroke="var(--color-line)" strokeDasharray={level === 100 ? undefined : '3 4'} />
+              stroke="var(--color-border)" />
           ))}
           {threshold != null && (
             <line x2="100%" y1={percent(4 * step - threshold)} y2={percent(4 * step - threshold)}
-              stroke="var(--color-warn)" strokeDasharray="4 4" strokeWidth="1.5" />
+              stroke="var(--color-reading)" strokeDasharray="4 4" strokeWidth="1.5" />
           )}
         </svg>
         <div className="chart-scroll" ref={scroll} onScroll={event => showRange(event.currentTarget)}>
@@ -88,7 +89,7 @@ export function ConsumptionChart({ data, threshold, decimals, unit, selected, on
             const alert = row.isSpike || row.isPeriod;
             const reset = row.delta == null;
             const exact = reset ? 'сброс' : formatRuNumber(row.delta, decimals) + ' ' + unit;
-            const label = row.fullDate + ' · ' + exact + (alert ? ' · отклонение' : '');
+            const label = row.fullDate + ', ' + exact + (alert ? ', отклонение' : '');
             return (
               <button type="button" className="chart-period" key={row.id}
                 aria-label={'Открыть замер ' + label} title={label}
@@ -96,9 +97,9 @@ export function ConsumptionChart({ data, threshold, decimals, unit, selected, on
                 onKeyDown={navigateBar} onClick={() => onSelect(row.id)}>
                 <span className="chart-column" data-alert={alert} data-reset={reset}
                   style={{ height: percent(row.delta ?? 0) }}>
-                  <strong>{reset ? 'Сброс' : row.delta.toLocaleString('ru-RU', {maximumFractionDigits: decimals})}</strong>
+                  <strong>{reset ? 'Сброс' : formatRuNumber(row.delta, decimals)}</strong>
                 </span>
-                <span className="chart-date">{row.date}</span>
+                <span className="chart-date">{sameYear ? row.fullDate.slice(0, 5) : row.fullDate}</span>
               </button>
             );
           })}

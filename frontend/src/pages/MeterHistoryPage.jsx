@@ -2,14 +2,28 @@ import { UnavailableMeter } from '../components/UnavailableMeter';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ConsumptionChart } from '../components/ConsumptionChart';
-import { Camera, Download } from 'lucide-react';
+import { Camera, ChevronDown, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { ReadingPhoto, BillingAction } from '../components/ReadingActions';
 import { readingsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
-import { Badge, ResourceIcon } from '../components/ui/Badge';
-import { FlapReadout } from '../components/FlapReadout';
-import { newestFirst, formatRuDate, formatRuNumber, unitForType, displayModeLabel } from '../lib/utils';
+import { Badge } from '../components/ui/Badge';
+import { newestFirst, formatRuDate, formatRuNumber, needsWideReading, unitForType, typeLabel, displayModeLabel, readingDay } from '../lib/utils';
+
+const monthName = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', month: 'short' });
+
+function ReadingDate({ date }) {
+  const day = readingDay(date);
+  return (
+    <time dateTime={day}>
+      <span className="sr-only">{formatRuDate(date)}</span>
+      <span aria-hidden="true">
+        <b>{day.slice(-2)}</b>
+        {monthName.format(new Date(date)).replace('.', '')} {day.slice(0, 4)}
+      </span>
+    </time>
+  );
+}
 
 export default function MeterHistoryPage({ archive = [], ...props }) {
   const [params] = useSearchParams();
@@ -61,8 +75,6 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
 
   const chartData = useMemo(() => {
     const asc = [...meterReadings].reverse();
-    const acrossYears = asc.length > 2 && formatRuDate(asc[1].reading_date).slice(-4)
-      !== formatRuDate(asc.at(-1).reading_date).slice(-4);
     return asc
       .slice(1)
       .map((r) => {
@@ -73,7 +85,6 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
         );
         return {
           id: r.id,
-          date: acrossYears ? fullDate : fullDate.slice(0, 5),
           fullDate,
           delta: r.consumption_delta,
           isSpike,
@@ -94,7 +105,6 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
     setExporting(true);
     try {
       await readingsApi.exportMeter(meter.id, format);
-      toast.success('Файл подготовлен');
     } catch (error) {
       toast.error(error.message || 'Не удалось скачать историю');
     } finally {
@@ -117,71 +127,53 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
 
   const dec = meter.decimal_digits ?? (meter.meter_type === 'electricity' ? 1 : 3);
   const unit = unitForType(meter.meter_type);
+  const latest = meterReadings[0];
+  const measurement = value => value == null ? '—' : (
+    <>{formatRuNumber(value, dec)}{' '}<span className="measurement-unit">{unit}</span></>
+  );
 
   return (
     <div className="history-page">
-      <div className="page-title">
-        <h1>История</h1>
-        {meter.archived_at ? <Link className="link" to="/meters?archive=1">К архиву</Link> : <Link className="btn primary" to={'/scan?meterId=' + meter.id + '&camera=1'}>
-          <Camera size={18} />
-          Снять<span className="hidden sm:inline">показания</span>
-        </Link>}
-      </div>
-      <div className="history-filter">
-        <div className="flex-1 min-w-0 max-w-xl">
-          <label htmlFor="history-meter-select" className="sr-only">
-            Прибор учёта
-          </label>
-          <div className="meter-choice">
-            <select
-              id="history-meter-select"
-              value={meter.id}
-              onChange={(e) => setSearchParams({ meterId: e.target.value })}
-              className="ui-input"
-            >
-              {meters.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.archived_at ? 'Архив · ' : ''}№ {m.serial_number} · {m.location}
-                </option>
-              ))}
-            </select>
-            <div className="chosen-meter">
-              {meter.location} · № {meter.serial_number}
-            </div>
+      <div className="history-heading">
+        <h1 className="sr-only">История</h1>
+        <div className="history-meter">
+          <label htmlFor="history-meter-select" className="sr-only">Прибор учёта</label>
+          <select
+            id="history-meter-select"
+            value={meter.id}
+            onChange={(e) => setSearchParams({ meterId: e.target.value })}
+            className="ui-input"
+          >
+            {meters.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.archived_at ? 'В архиве ' : ''}№ {m.serial_number} {m.location}
+              </option>
+            ))}
+          </select>
+          <div className="history-address" aria-hidden="true">
+            {meter.location}
+            <ChevronDown size={22} />
           </div>
+          <small>
+            <span>{typeLabel(meter.meter_type)} № {meter.serial_number}</span>
+            <span>{displayModeLabel(meter.display_mode)} {meter.scale_digits}+{dec}</span>
+          </small>
         </div>
-
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" disabled={exporting} onClick={() => handleExport('csv')}>
-            <Download className="h-4 w-4" strokeWidth={1.75} />
-            CSV
-          </Button>
-          <Button variant="secondary" disabled={exporting} onClick={() => handleExport('xlsx')}>
-            <Download className="h-4 w-4" strokeWidth={1.75} />
-            Excel
-          </Button>
-        </div>
+        {meter.archived_at ? <Link className="link" to="/meters?archive=1">К архиву</Link> : (
+          <Link className="history-camera" to={'/scan?meterId=' + meter.id + '&camera=1'}
+            aria-label="Снять показания" title="Снять показания">
+            <Camera size={22} />
+          </Link>
+        )}
       </div>
 
-      <section className="paper meter-plot">
+      <section className="meter-plot">
         <div className="plot-heading">
-          <div className="plot-resource">
-            <ResourceIcon type={meter.meter_type} />
-            <div>
-              <h2>Расход, {unit}</h2>
-              <small>№ {meter.serial_number} · {displayModeLabel(meter.display_mode)} · {meter.scale_digits}+{dec}</small>
-            </div>
-          </div>
-          {meterReadings[0] && (
-            <div className="latest-digits" aria-label="Последнее показание">
-            <small>На {formatRuDate(meterReadings[0].reading_date)}</small>
-            <FlapReadout
-              value={meterReadings[0].final_value}
-              meterType={meter.meter_type}
-              scaleDigits={meter.scale_digits}
-              decimalDigits={dec}
-              size="sm"
-            />
+          <h2>Расход, {unit}</h2>
+          {latest && (
+            <div className="latest-digits">
+              <small>Последнее показание <b>{formatRuDate(latest.reading_date)}</b></small>
+              <strong>{measurement(latest.final_value)}</strong>
             </div>
           )}
         </div>
@@ -199,7 +191,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
         {chartData.some(row => row.delta != null) && (
           <div className="plot-key">
             <span><i />Расход</span>
-            {chartData.some(row => row.isSpike || row.isPeriod) && <span><i className="alert" />Аномалия</span>}
+            {chartData.some(row => row.isSpike || row.isPeriod) && <span><i className="alert" />Отклонение</span>}
             {thresholdValue != null && <span><i className="limit" />Порог для последнего замера
               {' '}{thresholdValue.toLocaleString('ru-RU', { maximumFractionDigits: Math.min(dec + 4, 8) })} {unit}
               {' '}(+{String(settings?.max_growth_percent ?? 50).replace('.', ',')}%)</span>}
@@ -207,85 +199,73 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
         )}
       </section>
 
-      <section className="records paper">
-        <h2 className="section-title">История показаний <span>{meterReadings.length}</span></h2>
-
-        <div className="data-wrap">
-          <table className="data history-data">
-            <thead>
-              <tr className="border-b border-border text-left text-[12px] font-medium text-muted">
-                <th className="py-2.5 pr-4 font-medium">Дата</th>
-                <th className="px-4 py-2.5 text-right font-medium">Распознано</th>
-                <th className="px-4 py-2.5 text-right font-medium">Сохранено</th>
-                <th className="px-4 py-2.5 text-right font-medium">Расход</th>
-                <th className="px-4 py-2.5 font-medium">Статус</th>
-                <th className="py-2.5 pl-4 text-right font-medium">Биллинг</th>
-              </tr>
-            </thead>
-            <tbody>
-              {meterReadings.map((r) => (
-                <tr key={r.id} className="hover:bg-subtle/70"
-                  aria-current={r.id === selected ? 'true' : undefined}
-                  ref={r.id === selected ? rowRef : null}
-                  tabIndex={r.id === selected ? -1 : undefined}>
-                  <td data-label="Дата" className="py-3 pr-4 tabular-nums text-[13px] whitespace-nowrap">
-                    <div className="date-with-photo">
-                      {formatRuDate(r.reading_date)}
-                      <ReadingPhoto reading={r} meter={meter} />
-                    </div>
-                  </td>
-                  <td
-                    data-label="Распознано"
-                    className="px-4 py-3 text-right tabular-nums text-[13px] text-muted whitespace-nowrap"
-                  >
-                    {r.recognized_value != null ? formatRuNumber(r.recognized_value, dec) : '—'}
-                  </td>
-                  <td
-                    data-label="Сохранено"
-                    className="px-4 py-3 text-right tabular-nums font-medium whitespace-nowrap"
-                  >
-                    {formatRuNumber(r.final_value, dec)}{' '}
-                    <span className="text-[12px] font-normal text-muted">{unit}</span>
-                  </td>
-                  <td
-                    data-label="Расход"
-                    className="px-4 py-3 text-right tabular-nums text-soft whitespace-nowrap"
-                  >
-                    {r.consumption_delta == null ? '—' : formatRuNumber(r.consumption_delta, dec)}
-                  </td>
-                  <td data-label="Статус" className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                      {r.is_manual_override && <Badge tone="ultra">
-                        {r.recognized_value == null ? 'Ручной ввод' : 'Ручная правка'}
-                      </Badge>}
-                      {r.anomalies?.map((a, idx) => (
-                        <Badge key={idx} tone={a.severity === 'critical' ? 'danger' : 'warning'}>
-                          {a.message}
-                        </Badge>
-                      ))}
-                      {!r.is_manual_override && (!r.anomalies || r.anomalies.length === 0) && (
-                        <Badge tone="ok">Норма</Badge>
-                      )}
-                    </div>
-                    {r.manual_comment && (
-                      <div className="mt-1 text-[12px] text-muted">{r.manual_comment}</div>
-                    )}
-                  </td>
-                  <td data-label="Биллинг" className="py-3 pl-4 text-right whitespace-nowrap">
-                    <BillingAction reading={r} meter={meter} onDataChanged={onDataChanged} />
-                  </td>
-                </tr>
-              ))}
-              {!meterReadings.length && (
-                <tr>
-                  <td className="empty" colSpan={6}>
-                    Вы ещё не снимали показания
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+      <section className="records">
+        <div className="records-heading">
+          <h2 id="history-caption">Замеры <span>{meterReadings.length}</span></h2>
+          <div className="history-export" role="group" aria-label="Скачать историю">
+            <Download size={16} aria-hidden="true" />
+            <Button variant="ghost" disabled={exporting} onClick={() => handleExport('csv')}>CSV</Button>
+            <Button variant="ghost" disabled={exporting} onClick={() => handleExport('xlsx')}>Excel</Button>
+          </div>
         </div>
+
+        <table className="history-data" aria-labelledby="history-caption">
+          <thead>
+            <tr>
+              <th scope="col">Дата</th>
+              <th scope="col">Сохранено</th>
+              <th scope="col">Расход</th>
+              <th scope="col" className="source-heading">Распознано</th>
+              <th scope="col" className="sr-only">Статус</th>
+              <th scope="col" className="billing-heading">Биллинг</th>
+            </tr>
+          </thead>
+          <tbody>
+            {meterReadings.map((r) => (
+              <tr key={r.id}
+                data-long={needsWideReading(r, dec) || undefined}
+                aria-current={r.id === selected ? 'true' : undefined}
+                ref={r.id === selected ? rowRef : null}
+                tabIndex={r.id === selected ? -1 : undefined}>
+                <td data-label="Дата" className="record-date">
+                  <ReadingDate date={r.reading_date} />
+                  <ReadingPhoto reading={r} meter={meter} />
+                </td>
+                <td data-label="Сохранено" className="record-value">{measurement(r.final_value)}</td>
+                <td data-label="Расход" className="record-delta">{measurement(r.consumption_delta)}</td>
+                <td data-label="Распознано" className="record-source">{measurement(r.recognized_value)}</td>
+                <td data-label="Статус" className="record-status">
+                  <div className="record-labels">
+                    {r.is_manual_override && <Badge tone="ultra" dot={false}>
+                      {r.recognized_value == null ? 'Ручной ввод' : 'Ручная правка'}
+                    </Badge>}
+                    {r.anomalies?.map((a, idx) => (
+                      <Badge key={idx} tone={a.severity === 'critical' ? 'danger' : 'warning'}>
+                        {a.message}
+                      </Badge>
+                    ))}
+                    {!r.is_manual_override && (!r.anomalies || r.anomalies.length === 0) && (
+                      <Badge tone="ok" dot={false}>Норма</Badge>
+                    )}
+                  </div>
+                  {r.manual_comment && (
+                    <div className="mt-1 text-[12px] text-muted">{r.manual_comment}</div>
+                  )}
+                </td>
+                <td data-label="Биллинг" className="record-billing">
+                  <BillingAction reading={r} meter={meter} onDataChanged={onDataChanged} />
+                </td>
+              </tr>
+            ))}
+            {!meterReadings.length && (
+              <tr>
+                <td className="empty" colSpan={6}>
+                  Вы ещё не снимали показания
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </section>
     </div>
   );

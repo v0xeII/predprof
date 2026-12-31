@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ThemeButton } from '../components/ThemeButton';
@@ -25,10 +25,12 @@ it('counts each meter once per month and filters readings that need review', asy
   mount(<DashboardPage meters={DEMO_METERS.slice(0, 3)} readings={readings} />);
   expect(screen.getByText('3 из 3')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /На проверку/ }));
-  expect(screen.getByText(/Профсоюзная/)).toBeTruthy();
+  const ledger = within(screen.getByRole('region', { name: 'Журнал показаний' }));
+  expect(ledger.getByText(/Профсоюзная/)).toBeTruthy();
+  expect(ledger.getByRole('link', { name: /Снять показания.*Профсоюзная/ }).getAttribute('href')).toBe('/scan?meterId=1&camera=1');
   expect(screen.queryByText(/Вавилова/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Предыдущий месяц' }));
-  expect(screen.getByText(/Вавилова/)).toBeTruthy();
+  expect(ledger.getByText(/Вавилова/)).toBeTruthy();
   expect(screen.queryByText(/Рост/)).toBeNull();
 });
 

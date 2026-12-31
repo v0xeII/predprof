@@ -58,7 +58,7 @@ function Report({ rows }) {
                     ? '—'
                     : formatRuNumber(r.consumption_delta, r.decimal_digits) + ' ' + r.unit}
                 </td>
-                <td data-label="Аномалии" className="text-warn">
+                <td data-label="Аномалии" className={r.anomalies.length ? 'text-warn' : undefined}>
                   {r.anomalies.join(' ') || '—'}
                 </td>
               </tr>
@@ -380,11 +380,6 @@ export default function AdminPage({ user, setUser, onDataChanged }) {
                           variant="ghost"
                           disabled={changing || (lastAdmin.length === 1 && lastAdmin[0].id === u.id)}
                           onClick={() => changeUser(u, { is_blocked: !u.is_blocked })}
-                          className={
-                            u.is_blocked
-                              ? 'text-positive hover:bg-positivebg'
-                              : 'text-negative hover:bg-negativebg'
-                          }
                         >
                           {u.is_blocked ? 'Разблокировать' : 'Блокировать'}
                         </Button>
@@ -425,7 +420,7 @@ export default function AdminPage({ user, setUser, onDataChanged }) {
                     </td>
                     <td data-label="Статус" className="px-4 py-2.5 whitespace-nowrap">
                       <Badge
-                        tone={l.status === 'error' ? 'danger' : l.status === 'sending' ? 'warning' : 'ok'}
+                        tone={l.status === 'error' ? 'danger' : l.status === 'sending' ? 'neutral' : 'ok'}
                       >
                         {l.mode === 'mock'
                           ? 'Локальная проверка'

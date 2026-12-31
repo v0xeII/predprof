@@ -15,6 +15,14 @@ export function formatRuNumber(value, decimals = 3) {
   });
 }
 
+// Длинные показания и расход не помещаются в соседних колонках на телефоне.
+export function needsWideReading(reading, decimals) {
+  if (!reading) return false;
+  return [reading.final_value, reading.consumption_delta].some(value =>
+    value != null && Math.abs(value).toFixed(decimals).length > 8
+  );
+}
+
 export function formatConfidence(score) {
   // Не округляем оценку распознавания до гарантированных ста процентов.
   return score > 0.99 && score < 1 ? 'выше 99%' : Math.round(score * 100) + '%';

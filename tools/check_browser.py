@@ -604,7 +604,7 @@ def check_dials_and_rejection(page):
     button(page, "Убрать снимок").click()
     section(page, "")
     expect(page.locator("a.meter-row")).to_have_count(3)
-    expect(page.locator("a.meter-row .status.check")).to_have_text("Рост 60% · 36 дн.")
+    expect(page.locator("a.meter-row .status.check > span > span")).to_have_text(["Рост 60%", "Интервал 36 дн."])
     snap(page, "desktop")
     page.get_by_role("button", name=re.compile("На проверку")).click()
     expect(page.locator("a.meter-row")).to_have_count(1)

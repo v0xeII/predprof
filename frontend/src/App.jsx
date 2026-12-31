@@ -226,9 +226,9 @@ export default function App() {
         mobileOffset={{ top: 'calc(68px + env(safe-area-inset-top))' }}
         toastOptions={{
           style: {
-            background: '#202937',
+            background: '#222222',
             color: 'white',
-            border: '1px solid #27292D',
+            border: '1px solid #3b3b3b',
             borderRadius: '8px',
             fontFamily: 'var(--font-sans)',
             fontSize: '13px',

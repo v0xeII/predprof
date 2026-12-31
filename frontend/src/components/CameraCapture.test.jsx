@@ -2,7 +2,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CameraCapture } from './CameraCapture';
 
-const meter = { meter_type: 'water', serial_number: '000337', location: 'Ввод', display_mode: 'drum' };
+const meter = {
+  meter_type: 'water', serial_number: '000337', location: 'Ввод',
+  display_mode: 'drum', scale_digits: 5, decimal_digits: 3,
+};
 const button = name => screen.getByRole('button', { name });
 const click = name => fireEvent.click(button(name));
 const shutter = 'Сделать снимок';
@@ -71,6 +74,7 @@ it('prevents a shot while the camera is muted and resumes the same feed', async 
   const camera = device();
   const { encode, getUserMedia } = setup(camera);
   await start(camera);
+  expect(screen.getByRole('dialog').textContent).toContain('Снимите все 8 цифр, включая нули слева');
   camera.track.muted = true;
   fireEvent(camera.track, new Event('mute'));
   fireEvent.canPlay(document.querySelector('video'));

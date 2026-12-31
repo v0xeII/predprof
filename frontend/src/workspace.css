@@ -29,7 +29,7 @@
   margin: auto;
   width: min(760px, 100%);
   height: min(90dvh, 820px);
-  background: #101522;
+  background: #111111;
   border-radius: 20px;
   overflow: hidden;
   color: white;
@@ -48,7 +48,7 @@
   top: calc(16px + env(safe-area-inset-top));
   right: 16px;
   z-index: 2;
-  background: #141826aa;
+  background: #171717aa;
   width: 48px;
   height: 48px;
   border-radius: 50%;
@@ -61,17 +61,17 @@
   width: 70px;
   height: 70px;
   border: 4px solid white;
-  box-shadow: inset 0 0 0 4px #1e273e;
+  box-shadow: inset 0 0 0 4px #242424;
   background: white;
   border-radius: 50%;
 }
 .camera-error .btn.secondary {
   color: #fff;
-  background: #24342f;
-  border-color: #708e83;
+  background: #303030;
+  border-color: #858585;
 }
 .camera-error .btn.secondary:hover {
-  background: #39564b;
+  background: #505050;
 }
 .camera-error {
   position: relative;
@@ -201,10 +201,6 @@
 .actions > :first-child {
   color: var(--color-accent);
 }
-.actions button:last-child:hover {
-  background: var(--color-negativebg);
-  color: var(--color-negative);
-}
 .actions svg {
   height: 18px;
   width: 18px;
@@ -226,7 +222,7 @@
   color: var(--color-ink);
 }
 .dial-cell--dec {
-  color: var(--color-negative);
+  color: var(--color-soft);
 }
 .history-page .sheet > div:first-child {
   overflow: auto;

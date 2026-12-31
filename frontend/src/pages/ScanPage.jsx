@@ -1,11 +1,10 @@
 import { UnavailableMeter } from '../components/UnavailableMeter';
 import { useState, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { scanQueue } from '../lib/scanQueue';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AlertCircle, CalendarDays, Check, ChevronDown, History, ImageOff, ScanLine, X, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { readingsApi, isDemo } from '../api/client';
-import { ScaleGuide } from '../components/ScaleGuide';
 import { ScaleCrop } from '../components/ScaleCrop';
 import { CameraCapture } from '../components/CameraCapture';
 import { MeterVisual } from '../components/MeterVisual';
@@ -119,7 +118,8 @@ export default function ScanPage(props) {
               <div>
                 <strong>{meter.location}</strong>
                 <small>
-                  {typeLabel(meter.meter_type)} · № {meter.serial_number}
+                  <span>№ {meter.serial_number}</span>
+                  <span>{typeLabel(meter.meter_type)}</span>
                 </small>
               </div>
               <ChevronDown size={18} className="-rotate-90" />
@@ -169,6 +169,7 @@ export default function ScanPage(props) {
 
 function ScanForm({ meters, readings, onDataChanged, draft }) {
   const [params] = useSearchParams();
+  const { state } = useLocation();
   const navigate = useNavigate();
   const [session] = useState(() => {
     const target = Number(params.get('meterId'));
@@ -409,7 +410,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
       if (!session.queue.length && draft.current === session) draft.current = null;
       if (active) {
         if (result.anomalies?.length) toast.warning('Сохранено. ' + result.anomalies[0].message);
-        else toast.success('Показание сохранено');
+        else if (session.queue.length) toast.success('Показание сохранено');
         if (!session.queue.length) navigate('/history?meterId=' + meter.id, { replace: true });
         else window.scrollTo(0, 0);
       } else if (draft.current === session) toast.success('Показание сохранено');
@@ -459,7 +460,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         <>
           <Check size={18} />
           {item.example ? 'Пример' : 'Распознано'}
-          {item.confidence != null && ' · уверенность ' + formatConfidence(item.confidence)}
+          {item.confidence != null && <span>уверенность {formatConfidence(item.confidence)}</span>}
         </>
       ) : (
         <span className="notice">{item.error || 'Введите цифры вручную или переснимите счётчик.'}</span>
@@ -467,9 +468,9 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
     </div>
   );
   return (
-    <div className="scan-page">
+    <div className={hasImage ? 'scan-page' : 'scan-page scan-entry'}>
       <div className="page-title">
-        <h1>Снять показания</h1>
+        <h1>{hasImage ? 'Сверьте цифры' : 'Снять показания'}</h1>
         {isDemo && (
           <label className="demo-mode">
             <ScanLine size={17} /> {item.example ? 'Демо' : 'Пример'} <ChevronDown size={15} />
@@ -488,13 +489,14 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         )}
       </div>
 
-      <form className="scanner paper" onSubmit={save}>
+      <form className="scanner" onSubmit={save}>
         <div className="meter-switch">
           <ResourceIcon type={meter.meter_type} />
           <div>
             <strong>{meter.location}</strong>
             <small>
-              {typeLabel(meter.meter_type)} · № {meter.serial_number}
+              <span>№ {meter.serial_number}</span>
+              <span>{typeLabel(meter.meter_type)}</span>
             </small>
           </div>
           <ChevronDown size={20} />
@@ -511,14 +513,14 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
           >
             {meters.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.location} · № {m.serial_number}
+                № {m.serial_number} {m.location}
               </option>
             ))}
           </select>
         </div>
         <div className="scan-body">
           <div className="capture-side">
-            {hasImage ? (
+            {hasImage && (
               <div className="photo-area" data-cropped={item.crop ? true : undefined}>
                 <div className="scan-line">
                   {compactStatus ? (
@@ -542,7 +544,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                           </button>
                         ))
                       ) : (
-                        <span>{item.example ? 'Демонстрационный пример' : 'Снимок'}</span>
+                        <span>{item.example ? 'Пример' : 'Снимок'}</span>
                       )}
                     </div>
                   )}
@@ -581,8 +583,6 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                   <small className="mt-1">При ручном вводе этот снимок не сохранится.</small>
                 )}
               </div>
-            ) : (
-              <ScaleGuide meter={meter} />
             )}
             <CameraCapture
               autoStart={params.has('camera')}
@@ -592,28 +592,32 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
               disabled={saving}
               meter={meter}
             />
-            <small className="photo-formats">JPEG, PNG, WebP или BMP · до 15 МиБ на фото</small>
           </div>
           <div className="entry-side">
             <ReadingField
+              autoFocus={state?.manualEntry === true && !item.file}
               item={item}
               meter={meter}
               disabled={saving || item.pending}
               onChange={(value) => update({ value, allowDecrease: false })}
             />
             <div className="prior">
-              <Link to={'/history?meterId=' + meter.id}>
+              <Link to={'/history?meterId=' + meter.id}
+                aria-label={last ? 'Предыдущее показание за ' + formatRuDate(last.reading_date) : 'История'}>
                 <History size={17} />
                 {last ? formatRuDate(last.reading_date) : 'История'}
               </Link>
               <span>{last ? format(last.final_value) : 'Первое показание'}</span>
-              {last && valid && !below && <strong>+{format(value - last.final_value)}</strong>}
+              {last && valid && !below && (
+                <>
+                  <span>Расход</span>
+                  <strong>+{format(value - last.final_value)}</strong>
+                </>
+              )}
             </div>
             {future && <p className="notice" role="alert">Дата снятия не может быть позже сегодняшней.</p>}
             {beforeLast && (
-              <p className="notice" role="alert">
-                Дата не может быть раньше последнего замера.
-              </p>
+              <p className="notice" role="alert">Выберите дату не раньше {formatRuDate(last.reading_date)}.</p>
             )}
             {below && (
               <div className="notice decrease-notice" role="alert">

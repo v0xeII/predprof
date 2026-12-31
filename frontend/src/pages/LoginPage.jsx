@@ -1,8 +1,7 @@
-import { Eye, EyeOff, ArrowRight } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { ThemeButton } from '../components/ThemeButton';
 import { useState } from 'react';
 import { Brand } from '../components/Layout';
-import { toast } from 'sonner';
 import { authApi, isDemo } from '../api/client';
 import { Button } from '../components/ui/Button';
 
@@ -33,7 +32,6 @@ export default function LoginPage({ onAuthenticated }) {
               full_name: form.full_name,
               password: form.password,
             });
-      toast.success(tab === 'login' ? 'Выполнен вход' : 'Аккаунт создан');
       onAuthenticated?.(user);
     } catch (err) {
       setError(err.message || 'Ошибка авторизации');
@@ -67,7 +65,6 @@ export default function LoginPage({ onAuthenticated }) {
           <h1>Учёт воды и&nbsp;электроэнергии</h1>
           <p>Сфотографируйте счётчик, сверьте цифры и&nbsp;сохраните показания в&nbsp;журнале.</p>
         </div>
-        <img src="/quarter.svg" className="quarter" alt="" />
       </section>
       <section className="login-layout">
         <div className="sheet">
@@ -100,9 +97,11 @@ export default function LoginPage({ onAuthenticated }) {
                 autoCorrect="off"
                 spellCheck={false}
                 minLength={tab === 'register' ? 3 : 1}
+                aria-describedby={login ? undefined : 'username-hint'}
                 maxLength={tab === 'register' ? 64 : 160}
                 autoComplete="username"
               />
+              {!login && <small id="username-hint">От 3 до 64 символов</small>}
             </div>
 
             {tab === 'register' && (
@@ -150,13 +149,14 @@ export default function LoginPage({ onAuthenticated }) {
                 <input
                   id="auth-password"
                   minLength={tab === 'register' ? 6 : 1}
+                  aria-describedby={login ? undefined : 'password-hint'}
                   maxLength={128}
                   type={showPassword ? 'text' : 'password'}
                   required
                   value={form.password}
                   onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
                   className="ui-input"
-                  placeholder={login ? 'Введите пароль' : 'Минимум 6 символов'}
+                  placeholder="Введите пароль"
                   autoComplete={login ? 'current-password' : 'new-password'}
                 />
                 <button
@@ -167,11 +167,11 @@ export default function LoginPage({ onAuthenticated }) {
                   {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                 </button>
               </div>
+              {!login && <small id="password-hint">От 6 до 128 символов</small>}
             </div>
 
             <Button type="submit" variant="primary" size="lg" disabled={loading} className="w-full">
               {loading ? 'Подождите…' : login ? 'Войти' : 'Создать аккаунт'}
-              {!loading && <ArrowRight size={18} />}
             </Button>
           </form>
 

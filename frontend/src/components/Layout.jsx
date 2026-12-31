@@ -1,7 +1,7 @@
 import { isDemo } from '../api/client';
 import { ThemeButton } from './ThemeButton';
 import { useState, useEffect, useRef } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import {
   LayoutGrid,
   ScanLine,
@@ -10,7 +10,6 @@ import {
   Settings2,
   Bell,
   LogOut,
-  ChevronDown,
   UserRoundCog,
   X,
 } from 'lucide-react';
@@ -27,7 +26,7 @@ const nav = [
 export function Brand() {
   return (
     <span className="brand" data-demo={isDemo}>
-      <img src="/mark.svg" width="36" height="36" alt="" />
+      <ScanLine className="brand-mark" size={34} aria-hidden="true" />
       Отсчёт
     </span>
   );
@@ -45,6 +44,7 @@ export function Layout({
   const [menu, setMenu] = useState(null);
   const controls = useRef(null);
   const { pathname } = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
   const admin = user.role === 'admin';
   const name = user.full_name || user.username;
@@ -53,7 +53,7 @@ export function Layout({
 
   useEffect(() => {
     setMenu(null);
-    window.scrollTo(0, 0);
+    if (navigationType !== 'POP') window.scrollTo(0, 0);
     document.title = (nav.find(([to]) => to === pathname)?.[1] || 'Обзор') + ' · Отсчёт';
   }, [pathname]);
 
@@ -106,6 +106,7 @@ export function Layout({
             <button
               className="profile"
               aria-label="Профиль"
+              title={name + ' · ' + (admin ? 'Администратор' : 'Обходчик')}
               aria-expanded={menu === 'profile'}
               onClick={() => toggle('profile')}
             >
@@ -117,17 +118,12 @@ export function Layout({
                   .map((p) => p[0])
                   .join('')}
               </span>
-              <span className="identity">
-                {name}
-                <small>{admin ? 'Администратор' : 'Обходчик'}{isDemo && ' · Демо'}</small>
-              </span>
-              <ChevronDown size={16} />
             </button>
             {menu === 'profile' && (
               <section className="popover">
                 <div className="pop-title">
                   {name}
-                  <small>{admin ? 'Администратор' : 'Обходчик'}{isDemo && ' · Демо'}</small>
+                  <small>{admin ? 'Администратор' : 'Обходчик'}{isDemo && <span className="demo-label">Демо</span>}</small>
                 </div>
                 {onSwitchRole && <button
                   onClick={() => {

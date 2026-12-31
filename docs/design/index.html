@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Обходный лист · Отсчёт</title>
+  <link rel="stylesheet" href="sheet.css">
+  <script defer src="sheet.js"></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="glass" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="warn" viewBox="0 0 24 24"><path d="M10.5 4.5q1.5-2.6 3 0L22 19q.65 2-1.6 2H3.6Q1.5 21 2 19Z M12 10v4m0 3v.2"/></symbol>
+    <symbol id="empty" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="4.3 4.08"/></symbol>
+    <symbol id="water" viewBox="0 0 24 24"><path d="M12 2C10 6 4.8 10.1 4.8 14.3a7.2 7.2 0 0 0 14.4 0C19.2 10.1 14 6 12 2Z" fill="currentColor" stroke="none"/><path d="M8.25 14.4q.25 2.8 3.2 3.7" stroke="var(--color-canvas)"/></symbol>
+    <symbol id="power" viewBox="0 0 24 24"><path d="M14 1 4 14h6l-1 9L20 9h-7Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="M4 20l5-1 12-12-4-4L5 15zM14 6l4 4M13 21h8"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M4.5 7H7l2-3h6l2 3h2.5Q22 7 22 9.5V18q0 2-2 2H4q-2 0-2-2V9.5Q2 7 4.5 7Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="book" viewBox="0 0 24 24"><path d="M6 3h14v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18m4-13h4m-4 4h3"/></symbol>
+    <symbol id="past" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7m8-10v6l3 2"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.9 13A9 9 0 1 1 11 3a7 7 0 0 0 9.9 10Z"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap mast">
+      <a class="brand" href="#list" aria-label="Отсчёт, к обходному листу">
+        <img src="../../frontend/public/mark.svg" width="36" height="36" alt="">Отсчёт
+      </a>
+      <nav aria-label="Разделы">
+        <a href="#list" aria-current="page"><svg class="icon" aria-hidden="true"><use href="#book"/></svg>Обход</a>
+        <button data-pick="entry"><svg class="icon" aria-hidden="true"><use href="#edit"/></svg>Внести</button>
+        <button data-pick="history"><svg class="icon" aria-hidden="true"><use href="#past"/></svg>История</button>
+      </nav>
+      <span class="demo">Демо</span>
+      <button id="theme" class="square" aria-label="Тёмная тема"></button>
+      <button id="profile" aria-label="Профиль и настройки демо">
+        <span class="initials">МП</span><span class="who">Марина Петрова</span>
+        <svg class="icon" aria-hidden="true"><use href="#down"/></svg>
+      </button>
+    </div>
+  </header>
+  <main class="wrap round" id="list">
+    <section class="round-toolbar" aria-label="Ход обхода">
+      <h1 id="heading">Обходный лист</h1>
+      <div class="period month">
+        <button id="older" aria-label="Предыдущий месяц"><svg class="icon" aria-hidden="true"><use href="#prev"/></svg></button>
+        <strong id="period" aria-live="polite"></strong>
+        <button id="newer" aria-label="Следующий месяц"><svg class="icon" aria-hidden="true"><use href="#next"/></svg></button>
+      </div>
+      <div class="progress-count" role="status">
+        <span id="progress"></span>
+        <span class="progress-line" id="track" aria-hidden="true"></span>
+      </div>
+      <div class="capture-actions">
+        <button class="btn primary" data-pick="entry" id="start">
+          <svg class="icon" aria-hidden="true"><use href="#edit"/></svg>Внести показание
+        </button>
+      </div>
+      <img class="street" src="street.svg" alt="">
+    </section>
+    <section class="ledger" aria-labelledby="heading">
+      <div class="journal-tools">
+        <div id="states" class="legend" role="group" aria-label="Фильтр по статусу"></div>
+        <label class="search-field"><svg class="icon" aria-hidden="true"><use href="#glass"/></svg>
+          <input type="search" class="ui-input" id="query" aria-label="Поиск по адресу или номеру" placeholder="Адрес или №">
+        </label>
+        <label class="kind-filter">
+          <select class="ui-input" id="resource" aria-label="Ресурс">
+            <option value="">Все ресурсы</option>
+            <option value="water">Вода</option>
+            <option value="power">Электроэнергия</option>
+          </select>
+          <svg class="icon" aria-hidden="true"><use href="#down"/></svg>
+        </label>
+      </div>
+      <div id="matches" class="match-count" role="status"></div>
+      <div class="meter-row column-head" aria-hidden="true">
+        <span>Место установки</span><span>Показание</span><span>Расход</span><span>Статус</span>
+      </div>
+      <div id="rows"></div>
+    </section>
+  </main>
+  <dialog aria-labelledby="modal-title">
+    <div class="dialog-top">
+      <button class="square" id="back" aria-label="Назад к списку" hidden><svg class="icon" aria-hidden="true"><use href="#prev"/></svg></button>
+      <h2 id="modal-title" tabindex="-1"></h2>
+      <button class="square" id="exit" aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#close"/></svg></button>
+    </div>
+    <div id="detail"></div>
+  </dialog>
+  <div id="notice" class="visually-hidden" role="status"></div>
+</body>
+</html>

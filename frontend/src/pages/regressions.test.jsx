@@ -28,7 +28,9 @@ it('shows both the consumption spike and the time between readings in the route'
     ],
   };
   render(<MemoryRouter><DashboardPage meters={[meter]} readings={[reading]} /></MemoryRouter>);
-  expect(screen.getByText('Рост 60,5% · 36 дн.')).toBeTruthy();
+  const status = screen.getByText('Рост 60,5%').closest('.status.check');
+  expect(status).not.toBeNull();
+  expect(status.contains(screen.getByText('Интервал 36 дн.'))).toBe(true);
 });
 
 it('selects only the requested reading in a notification link', async () => {
