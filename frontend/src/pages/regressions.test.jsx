@@ -27,8 +27,8 @@ it('shows both the consumption spike and the time between readings in the route'
       { anomaly_type: 'consumption_spike', severity: 'critical', details: { growth_percent: 60.5 } },
     ],
   };
-  render(<MemoryRouter><DashboardPage meters={[meter]} readings={[reading]} /></MemoryRouter>);
-  const status = screen.getByText('Рост 60,5%').closest('.status.check');
+  render(<MemoryRouter initialEntries={['/?month=2026-03']}><DashboardPage meters={[meter]} readings={[reading]} /></MemoryRouter>);
+  const status = screen.getByText('Расход вырос на 60,5%').closest('.status.check');
   expect(status).not.toBeNull();
   expect(status.contains(screen.getByText('Интервал 36 дн.'))).toBe(true);
 });
@@ -43,6 +43,8 @@ it('selects only the requested reading in a notification link', async () => {
   const highlighted = view.container.querySelector('.history-data tr[aria-current="true"]');
   expect(highlighted).toBe(view.container.querySelector('.history-data tbody tr:last-child'));
   expect(highlighted).not.toBeNull();
+  expect(highlighted.querySelector('.record-meter').textContent).toContain(meter.serial_number);
+  expect(view.container.querySelectorAll('.record-meter')).toHaveLength(1);
   view.rerender(<MemoryRouter>
     <MeterHistoryPage meters={[meter]} readings={readings.filter(r => r.id !== target.id)} />
   </MemoryRouter>);
@@ -65,7 +67,7 @@ it('uses the highest id on the same day and starts a fresh series after a reset'
   expect((await readingsApi.listForMeter(1))[0].id).toBe(reset.id);
   const meters = [await metersApi.get(1)];
   expect(meters[0].latest_value).toBe(8);
-  render(<MemoryRouter><DashboardPage meters={meters} readings={await readingsApi.listAll()} /></MemoryRouter>);
+  render(<MemoryRouter initialEntries={['/?month=2026-12']}><DashboardPage meters={meters} readings={await readingsApi.listAll()} /></MemoryRouter>);
   expect(screen.getByText(/Снижение/)).toBeTruthy();
   expect((await create(12)).consumption_delta).toBe(4);
   await expect(create(14, {reading_date:'2026-12-18T12:00:00Z'})).rejects.toThrow();

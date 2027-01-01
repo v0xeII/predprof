@@ -16,7 +16,10 @@ export function MeterVisual({ meter, item, onPreviewError }) {
       <Dialog.Root>
         <Dialog.Trigger className="preview" type="button" aria-label="Увеличить снимок">
           <img src={url} alt={'Фото счётчика № ' + meter.serial_number} onError={onPreviewError} />
-          <Expand size={18} />
+          <span className="preview-zoom">
+            <Expand size={18} />
+            Увеличить
+          </span>
         </Dialog.Trigger>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/80" />

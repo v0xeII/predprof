@@ -186,6 +186,9 @@
 .actions {
   gap: 4px;
 }
+.actions span {
+  display: none;
+}
 .actions > * {
   width: 40px;
   height: 40px;
@@ -393,6 +396,7 @@
   .filters {
     padding: 14px 14px 0;
   }
+  .filters input::placeholder {font-size: 14px;}
   .directory-title {flex-wrap: wrap;}
   .directory-title .link {order: 2;}
   .directory-title .btn {padding: 0 12px;}
@@ -443,13 +447,19 @@
     justify-content: space-between;
     border-top: 1px solid var(--color-border);
   }
-  .actions:has(> :only-child) {grid-column: 1/-1;}
-  .actions a:only-child::after {content: "История";}
-  .actions a:only-child {display: flex; justify-content: center; gap: 8px;}
+  .actions span {display: inline;}
+  .actions a:only-child {flex-direction: row; gap: 8px;}
   .actions > * {
-    flex: 1;
-    height: 44px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    flex: 1 1 0;
+    height: 54px;
+    gap: 3px;
+    font-size: clamp(12px, 3.7vw, 14px);
+    color: var(--color-muted);
   }
+  .actions > :first-child {font-weight: 600;}
   .device-head {
     display: none;
   }

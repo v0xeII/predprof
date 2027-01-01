@@ -6,6 +6,7 @@ import { formatConfidence, formatRuDate, formatRuNumber, unitForType } from '../
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { Dialog, DialogContent, DialogTrigger } from './ui/Dialog';
+import { ComparedNumber } from './ComparedNumber';
 
 export function ReadingPhoto({ reading, meter }) {
   const [zoom, setZoom] = useState(false);
@@ -13,7 +14,7 @@ export function ReadingPhoto({ reading, meter }) {
   if (!reading.image_url) return null;
   const date = formatRuDate(reading.reading_date);
   const unit = unitForType(meter.meter_type);
-  const number = (value) => formatRuNumber(value, meter.decimal_digits) + ' ' + unit;
+  const recognized = reading.recognized_value;
   return (
     <Dialog
       onOpenChange={() => {
@@ -21,8 +22,8 @@ export function ReadingPhoto({ reading, meter }) {
         setFailed(false);
       }}
     >
-      <DialogTrigger className="view-reading" title="Сверить с фото" aria-label={'Открыть фото за ' + date}>
-        <Photo size={17} />
+      <DialogTrigger className="view-reading" aria-label={'Сверить с фото за ' + date}>
+        <Photo size={17} />Сверить с фото
       </DialogTrigger>
       <DialogContent
         className="reading-photo"
@@ -51,18 +52,20 @@ export function ReadingPhoto({ reading, meter }) {
         )}
         <dl className="photo-comparison">
           <div>
-            <dt>Распознано</dt>
-            <dd>{reading.recognized_value == null ? 'Нет результата' : number(reading.recognized_value)}</dd>
-            {reading.recognition_confidence != null && reading.recognized_value != null && (
-              <small>Уверенность {formatConfidence(reading.recognition_confidence)}</small>
-            )}
+            <dt>Показание</dt>
+            <dd>{formatRuNumber(reading.final_value, meter.decimal_digits)} {unit}</dd>
+            <dd className="photo-caption">{reading.is_manual_override
+              ? recognized == null ? 'Введено вручную' : 'Исправлено вручную'
+              : 'Без изменений'}</dd>
           </div>
           <div>
-            <dt>Сохранено</dt>
-            <dd>{number(reading.final_value)}</dd>
-            <small>{reading.is_manual_override
-              ? reading.recognized_value == null ? 'Введено вручную' : 'Исправлено вручную'
-              : 'Без изменений'}</small>
+            <dt>Распознано</dt>
+            <dd>{recognized == null ? 'Нет результата' : (
+              <><ComparedNumber value={recognized} reference={reading.final_value} decimals={meter.decimal_digits} /> {unit}</>
+            )}</dd>
+            {reading.recognition_confidence != null && recognized != null && (
+              <dd className="photo-caption">Уверенность {formatConfidence(reading.recognition_confidence)}</dd>
+            )}
           </div>
         </dl>
         {reading.manual_comment && <p className="mt-4 text-soft break-words">{reading.manual_comment}</p>}
@@ -97,7 +100,7 @@ export function BillingAction({ reading, meter, onDataChanged }) {
       setOpen(false);
       toast.success(
         isDemo || result.mode === 'mock'
-          ? 'Проверка пройдена. Данные остались в приложении.'
+          ? 'Тест биллинга пройден. Данные остались в приложении.'
           : 'Биллинг принял показание'
       );
     } catch (err) {
@@ -124,10 +127,10 @@ export function BillingAction({ reading, meter, onDataChanged }) {
     >
       <DialogTrigger className="btn sm secondary">
         {external && <Send size={14} />}
-        {!external ? 'Проверить' : status === 'error' || status === 'sending' ? 'Повторить' : 'Отправить'}
+        {!external ? 'Тест биллинга' : status === 'error' || status === 'sending' ? 'Повторить' : 'Отправить'}
       </DialogTrigger>
       <DialogContent
-        title={external ? 'Передать в биллинг?' : 'Тестовая проверка'}
+        title={external ? 'Передать в биллинг?' : 'Тест биллинга'}
         description={
           external
             ? 'Сервер отправит подтверждённое показание во внешнюю систему.'

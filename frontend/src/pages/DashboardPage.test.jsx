@@ -1,9 +1,17 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import DashboardPage from './DashboardPage';
 
-afterEach(cleanup);
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2027-01-01T10:00:00Z'));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const meters = [
   { id: 1, serial_number: '000123', location: 'Лесная, 7', meter_type: 'water', decimal_digits: 3 },
@@ -25,7 +33,7 @@ function Navigation() {
   </>;
 }
 
-function view(path = '/', id = 1, role = 'user', draft = { current: null }) {
+function view(path = '/?month=2026-12', id = 1, role = 'user', draft = { current: null }) {
   return <MemoryRouter initialEntries={[path]}>
     <Navigation />
     <Routes>
@@ -40,9 +48,45 @@ const search = () => screen.getByLabelText(/Поиск по адресу/);
 const row = id => screen.getByRole('link', { name: new RegExp(id) });
 const path = () => screen.getByTestId('path').textContent;
 
-it('показывает московский день замера, единицы и нулевой расход', () => {
+it('в полночь по Москве открывает новый месяц, а выбранный вручную сохраняет', () => {
+  vi.setSystemTime(new Date('2026-12-31T20:59:59Z'));
+  render(view('/'));
+  const picker = screen.getByLabelText('Месяц обхода');
+  expect(picker.value).toBe('2026-12');
+  vi.setSystemTime(new Date('2026-12-31T21:00:00Z'));
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect(picker.value).toBe('2027-01');
+  expect(screen.getByText('0 из 2')).toBeTruthy();
+  expect(screen.getByLabelText('Следующий месяц').disabled).toBe(true);
+  expect(row('000123').textContent).toContain('Было 142,880 м³');
+  fireEvent.change(picker, { target: { value: '2026-11' } });
+  vi.setSystemTime(new Date('2027-01-31T21:00:00Z'));
+  act(() => window.dispatchEvent(new Event('focus')));
+  expect(picker.value).toBe('2026-11');
+  expect(row('000123').getAttribute('href')).toBe('/history?meterId=1&readingId=104');
+});
+
+it('показывает отклонения прошлого месяца отдельно от нового обхода', () => {
+  const alert = { ...readings[2], anomalies: [{ anomaly_type: 'decreasing_value' }] };
   render(
     <MemoryRouter>
+      <DashboardPage meters={meters} readings={[alert, { ...alert, id: 100 }, { ...alert, meter_id: 3 }]} />
+    </MemoryRouter>
+  );
+  expect(screen.getByText('0 из 2')).toBeTruthy();
+  const shortcut = screen.getByRole('link', { name: /Декабрь · 1 отклонение/ });
+  expect(shortcut.getAttribute('href')).toBe('/?month=2026-12&status=check');
+  fireEvent.click(shortcut);
+  expect(screen.getByText('Снижение показания')).toBeTruthy();
+  expect(row('000123').getAttribute('href')).toBe('/history?meterId=1&readingId=105');
+  expect(screen.queryByText('Ввести вручную')).toBeNull();
+  fireEvent.click(screen.getByRole('link', { name: 'К январю 2027' }));
+  expect(screen.getByText('0 из 2')).toBeTruthy();
+});
+
+it('показывает московский день замера, единицы и нулевой расход', () => {
+  render(
+    <MemoryRouter initialEntries={['/?month=2026-11']}>
       <DashboardPage meters={meters} readings={[{ ...readings[0], consumption_delta: 0 }]} />
     </MemoryRouter>
   );
@@ -73,7 +117,7 @@ it('отводит всю ширину длинному числу и сохра
   const meter = { ...meters[0], scale_digits: 10, decimal_digits: 4 };
   const reading = { ...readings[0], final_value: 1234567890.1234, consumption_delta: 12.01 };
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/?month=2026-11']}>
       <DashboardPage meters={[meter]} readings={[reading]} />
     </MemoryRouter>
   );
@@ -87,8 +131,8 @@ it('открывает выбранный замер и восстанавлив
   render(view());
   expect(row('000123').getAttribute('href')).toBe('/history?meterId=1&readingId=105');
   fireEvent.click(screen.getByLabelText('Предыдущий месяц'));
-  fireEvent.change(screen.getByLabelText('Ресурс'), { target: { value: 'water' } });
   fireEvent.click(screen.getByRole('button', { name: /В норме/ }));
+  fireEvent.change(screen.getByLabelText('Ресурс'), { target: { value: 'water' } });
   fireEvent.change(search(), { target: { value: 'Лесная' } });
   const params = new URLSearchParams(path().split('?')[1]);
   expect(Object.fromEntries(params)).toEqual({ month: '2026-11', resource: 'water', status: 'normal' });
@@ -108,14 +152,15 @@ it('читает ссылку без текста поиска, сохраняе
   expect(search().value).toBe('');
   expect(screen.queryByRole('link', { name: /000123/ })).toBeNull();
   expect(row('000456').getAttribute('href')).toBe('/scan?meterId=2');
-  fireEvent.click(screen.getByText('Сбросить'));
+  fireEvent.click(screen.getByText('Сбросить фильтры'));
   expect(path()).toBe('/?month=2026-11');
   expect(row('000123').getAttribute('href')).toBe('/history?meterId=1&readingId=104');
 });
 
 it('игнорирует ошибочные параметры и скрывает поиск при смене пользователя или роли', () => {
   const page = render(view('/?month=2026-13&status=foo&resource=bar'));
-  expect(row('000123').getAttribute('href')).toBe('/history?meterId=1&readingId=105');
+  expect(screen.getByLabelText('Месяц обхода').value).toBe('2027-01');
+  expect(row('000123').getAttribute('href')).toBe('/scan?meterId=1');
   fireEvent.change(search(), { target: { value: 'Лесная' } });
   expect(search().value).toBe('Лесная');
   page.rerender(view('/', 2));
@@ -132,7 +177,7 @@ it('при смене месяца снимает только отбор по �
   expect(path()).toBe('/?month=2027-01&resource=water');
   expect(search().value).toBe('000123');
   expect(row('000123').getAttribute('href')).toBe('/scan?meterId=1');
-  fireEvent.click(screen.getByText('Сбросить'));
+  fireEvent.click(screen.getByText('Сбросить фильтры'));
   expect(search().value).toBe('');
   expect(path()).toBe('/?month=2027-01');
 });
@@ -174,7 +219,8 @@ it('показывает у пропуска только последний з�
   expect(row('000123').textContent).toContain('Было 0,000 м³ · 31.10.2026');
   expect(row('000123').textContent).not.toContain('142,880');
   expect(row('000456').textContent).toContain('Нет показаний');
-  expect(screen.getByRole('button', { name: /Осталось снять 2/ })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: /Осталось снять 2/ })).toBeTruthy();
+  expect(screen.queryByText('Только эти')).toBeNull();
   expect(screen.queryByText(/Обход завершён/)).toBeNull();
 });
 
@@ -184,16 +230,19 @@ it('разделяет пропуски и проверки, показывае�
     anomalies: [{ anomaly_type: 'consumption_spike', details: { growth_percent: 74, previous_delta: 8.19 } }],
   };
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/?month=2026-12']}>
       <DashboardPage meters={meters} readings={[flagged]} />
     </MemoryRouter>
   );
   expect(screen.getByText('1 из 2')).toBeTruthy();
   const review = row('000123');
-  expect(review.textContent).toContain('Было 8,190 м³');
+  expect(review.textContent).toContain('Прошлый расход 8,190 м³');
   expect(review.textContent).toContain('Расход 14,250 м³');
   expect(review.textContent).toContain('Распознано 142,380');
   expect(review.textContent).toContain('Показание 142,880 м³');
+  expect(review.textContent).toContain('Расход вырос на 74%');
+  expect(review.textContent.indexOf('Показание 142,880')).toBeLessThan(review.textContent.indexOf('Расход 14,250'));
+  expect(review.querySelector('mark').textContent).toBe('3');
   expect(review.getAttribute('href')).toBe('/history?meterId=1&readingId=105');
   const missing = screen.getByRole('button', { name: /Осталось снять 1/ });
   fireEvent.click(missing);
@@ -205,7 +254,7 @@ it('разделяет пропуски и проверки, показывае�
 
 it('отмечает завершение только для целого месяца без отклонений и пропусков', () => {
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/?month=2026-11']}>
       <DashboardPage meters={meters} readings={[readings[0], { ...readings[0], meter_id: 2, id: 200 }]} />
     </MemoryRouter>
   );
@@ -236,7 +285,7 @@ it('меняет черновик на фото для единственног�
 
 it('сохраняет переход к истории рядом с черновиком того же прибора', () => {
   const draft = { current: { meterId: 1, queue: [{ value: '170,500' }] } };
-  render(view('/', 1, 'user', draft));
+  render(view('/?month=2026-12', 1, 'user', draft));
   expect(row('000123').getAttribute('href')).toBe('/history?meterId=1&readingId=105');
   fireEvent.click(screen.getByRole('link', { name: /К черновику/ }));
   expect(path()).toBe('/scan?meterId=1');

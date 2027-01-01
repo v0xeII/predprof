@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { ComparedNumber } from '../components/ComparedNumber';
 import { useDashboard } from '../lib/useDashboard';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Search,
   ListFilter,
+  Droplet,
+  Zap,
+  History,
   ChevronDown,
   X,
   Camera,
@@ -14,7 +18,7 @@ import {
   Plus,
   PencilLine,
 } from 'lucide-react';
-import { hasDraft, formatRuNumber, formatRuDate, needsWideReading, readingDay, unitForType, typeLabel } from '../lib/utils';
+import { hasDraft, formatAddress, formatRuNumber, formatRuDate, needsWideReading, readingDay, unitForType, typeLabel } from '../lib/utils';
 
 const groups = [
   ['check', 'На проверку'],
@@ -42,7 +46,7 @@ function JournalSearch({ query, setQuery }) {
       <button className="search-toggle" ref={trigger} aria-expanded={expanded}
         aria-controls="journal-search" aria-label={expanded ? 'Закрыть поиск' : 'Открыть поиск'}
         onClick={() => expanded ? close() : setEditing(true)}>
-        {expanded ? <X size={20} /> : <Search size={20} />}
+        {expanded ? <span>Закрыть<span> поиск</span></span> : <Search size={20} />}
       </button>
       <div className="search-field" id="journal-search">
         <Search size={20} />
@@ -67,10 +71,10 @@ function statusText(reading) {
   if (spike) {
     const growth = spike.details?.growth_percent;
     labels.push(growth != null && growth >= 0.1 && growth < 10000
-      ? 'Рост ' + growth.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%'
+      ? 'Расход вырос на ' + growth.toLocaleString('ru-RU', { maximumFractionDigits: 1 }) + '%'
       : 'Рост расхода');
   }
-  if (issues.some(a => a.anomaly_type === 'decreasing_value')) labels.push('Снижение');
+  if (issues.some(a => a.anomaly_type === 'decreasing_value')) labels.push('Снижение показания');
   if (period) {
     const days = period.details?.interval_days;
     const interval = days == null ? 'Интервал' : days + '\u00a0дн.';
@@ -79,45 +83,104 @@ function statusText(reading) {
   return labels.length ? labels.map(label => <span key={label}>{label}</span>) : 'На проверку';
 }
 
-function Amounts({ reading, unit, format, review }) {
-  const spike = reading.anomalies?.find(a => a.anomaly_type === 'consumption_spike');
-  const before = spike?.details?.previous_delta;
-  const corrected = review && reading.is_manual_override && reading.recognized_value != null
+const monthName = new Intl.DateTimeFormat('ru-RU', { month: 'long', timeZone: 'UTC' });
+const plurals = new Intl.PluralRules('ru');
+const monthsDative = [
+  'январю', 'февралю', 'марту', 'апрелю', 'маю', 'июню',
+  'июлю', 'августу', 'сентябрю', 'октябрю', 'ноябрю', 'декабрю',
+];
+
+function labelMonth(period) {
+  const name = monthName.format(new Date(period + '-01T12:00:00Z'));
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+function MonthNav({ calendar, done, total, complete }) {
+  const { period, today, shift, selectMonth, options, previousMonth, previousAlerts, filtered } = calendar;
+  const reviewLink = period === today && !filtered && previousAlerts > 0;
+  const word = { one: 'отклонение', few: 'отклонения', many: 'отклонений' }[plurals.select(previousAlerts)];
+  return (
+    <div className="month-nav">
+      <div className="month-info">
+        <div className="month-picker">
+          <h1>{labelMonth(period)} <span>{period.slice(0, 4)}</span></h1>
+          <ChevronDown size={19} />
+          <select aria-label="Месяц обхода" value={period} onChange={e => selectMonth(e.target.value)}>
+            {options.map(key => (
+              <option key={key} value={key}>
+                {labelMonth(key)} {key.slice(0, 4)}{key === today && ' · текущий'}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="turn-month">
+        <button aria-label="Предыдущий месяц" disabled={period === '1000-01'} onClick={() => shift(-1)}><ChevronLeft size={21} /></button>
+        <button aria-label="Следующий месяц" disabled={period === today} onClick={() => shift(1)}><ChevronRight size={21} /></button>
+      </div>
+      <div className="month-summary">
+        <p aria-live="polite">Снято <strong>{done} из {total}</strong>{complete && ' · Обход завершён'}</p>
+        {reviewLink && (
+          <Link to={'/?month=' + previousMonth + '&status=check'}>
+            <TriangleAlert size={15} />{labelMonth(previousMonth)} · {previousAlerts} {word}<ChevronRight size={15} />
+          </Link>
+        )}
+        {period !== today && (
+          <Link to="/">К {monthsDative[Number(today.slice(5)) - 1]} {today.slice(0, 4)}<ChevronRight size={15} /></Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Amounts({ reading, unit, decimals, before }) {
+  const corrected = reading.is_manual_override && reading.recognized_value != null
     && reading.recognized_value !== reading.final_value;
+  const format = value => formatRuNumber(value, decimals);
   return (
     <div className="entry-amounts">
-      {reading.consumption_delta != null && (
-        <span className="entry-delta">
-          <span className="amount-label">Расход </span>
-          <strong>{format(reading.consumption_delta)} {unit}</strong>
-          {before != null && <small>Было {format(before)} {unit}</small>}
-        </span>
-      )}
-      <span className="entry-value">
+      <div className="entry-value">
         <span className="amount-label">Показание </span>
-        <strong>{format(reading.final_value)} {unit}</strong>
-        {corrected && <small>Распознано {format(reading.recognized_value)}</small>}
-      </span>
+        <strong>{format(reading.final_value)} <span>{unit}</span></strong>
+        {corrected && (
+          <small>Распознано <b><ComparedNumber value={reading.recognized_value}
+            reference={reading.final_value} decimals={decimals} /> <span>{unit}</span></b></small>
+        )}
+      </div>
+      {reading.consumption_delta != null && (
+        <div className="entry-delta">
+          <span className="amount-label">Расход </span>
+          <strong>{format(reading.consumption_delta)} <span>{unit}</span></strong>
+          {before != null && <small>Прошлый расход <b>{format(before)} <span>{unit}</span></b></small>}
+        </div>
+      )}
     </div>
   );
 }
 
 function MeterRow({ meter, reading, previous, status, admin, pending }) {
   const unit = unitForType(meter.meter_type);
-  const format = value => formatRuNumber(value, meter.decimal_digits);
   const scan = '/scan?meterId=' + meter.id;
   const action = pending ? 'К черновику' : 'Снять показания';
   const review = status === 'check';
+  const before = reading?.anomalies?.find(a => a.anomaly_type === 'consumption_spike')?.details?.previous_delta;
+  const Resource = meter.meter_type === 'water' ? Droplet : Zap;
   return (
-    <li className="reading-entry" data-long={needsWideReading(reading, meter.decimal_digits) || undefined}>
+    <li className="reading-entry" data-long={needsWideReading(reading, meter.decimal_digits)
+      || needsWideReading({ final_value: reading?.recognized_value, consumption_delta: before }, meter.decimal_digits) || undefined}>
       <Link className="meter-row" state={!reading && !pending ? { manualEntry: true } : null} to={reading
         ? `/history?meterId=${meter.id}&readingId=${reading.id}` : scan}>
         <div className="entry-meter">
-          <b className="place">{meter.location}</b>
+          <b className="place">{formatAddress(meter.location)}</b>
           <small id={'meter-info-' + meter.id}>
-            <span>{typeLabel(meter.meter_type)} № {meter.serial_number}</span>
-            {reading && <time dateTime={readingDay(reading.reading_date)}>{formatRuDate(reading.reading_date)}</time>}
-            {reading?.is_manual_override && <PencilLine size={14} aria-label="Ручная правка" />}
+            <span className="entry-kind"><Resource size={15} />{typeLabel(meter.meter_type)}</span>
+            <span>№ {meter.serial_number}</span>
+            {reading && (
+              <span className="entry-stamp">
+                <time dateTime={readingDay(reading.reading_date)}>{formatRuDate(reading.reading_date)}</time>
+                {reading.is_manual_override && <PencilLine size={14} aria-label="Ручная правка" />}
+              </span>
+            )}
             {admin && meter.owner_name && <span>{meter.owner_name}</span>}
           </small>
           {review && (
@@ -125,17 +188,20 @@ function MeterRow({ meter, reading, previous, status, admin, pending }) {
               <TriangleAlert size={16} /><span>{statusText(reading)}</span>
             </span>
           )}
-          {!reading && (
-            <small className="entry-previous">
-              {previous
-                ? 'Было ' + format(previous.final_value) + ' ' + unit + ' · ' + formatRuDate(previous.reading_date)
-                : 'Нет показаний'}
-            </small>
-          )}
         </div>
-        {reading && <Amounts reading={reading} format={format} unit={unit} review={review} />}
+        {reading ? (
+          <Amounts reading={reading} decimals={meter.decimal_digits} unit={unit} before={before} />
+        ) : (
+          <div className="entry-previous">
+            {previous ? <>
+              <span>Было </span><b>{formatRuNumber(previous.final_value, meter.decimal_digits)} {unit}</b>
+              <span className="previous-date"><span> · </span>{formatRuDate(previous.reading_date)}</span>
+            </> : 'Нет показаний'}
+          </div>
+        )}
         {review && <span className="row-action">Сверить <ChevronRight size={17} /></span>}
-        {!reading && !pending && <span className="row-action">Ввести вручную</span>}
+        {!reading && !pending && <span className="row-action"><PencilLine size={17} />Ввести вручную</span>}
+        {status === 'normal' && <span className="row-action"><History size={17} />История</span>}
       </Link>
       <Link className={'entry-camera' + (pending ? ' resume' : '')}
         aria-label={action + ' · ' + meter.location} title={action}
@@ -147,17 +213,17 @@ function MeterRow({ meter, reading, previous, status, admin, pending }) {
   );
 }
 
-function TaskGroup({ status, label, rows, filter, setFilter, admin, draftId }) {
+function TaskGroup({ status, label, rows, filter, setFilter, admin, draftId, canFilter }) {
   if (!rows.length) return null;
   const selected = filter === status;
   return (
     <section className={'task-group ' + status} aria-labelledby={'group-' + status}>
       <h2 id={'group-' + status}>
-        <button aria-pressed={selected} onClick={() => setFilter(selected ? '' : status)}
+        {canFilter ? <button aria-pressed={selected} onClick={() => setFilter(selected ? '' : status)}
           title={selected ? 'Показать все группы' : 'Показать только эту группу'}>
           {label} <span>{rows.length}</span>
-          {selected ? <X size={17} /> : <ListFilter size={17} />}
-        </button>
+          <span className="group-filter">{selected ? <><X size={16} />Все группы</> : <><ListFilter size={16} />Только эти</>}</span>
+        </button> : <>{label} <span>{rows.length}</span></>}
       </h2>
       <ul className="entries">
         {rows.map(row => (
@@ -170,9 +236,8 @@ function TaskGroup({ status, label, rows, filter, setFilter, admin, draftId }) {
 
 export default function DashboardPage({ meters, readings, draft, user }) {
   const navigate = useNavigate();
-  const { month, shift, filter, setFilter, kind, setKind, query, setQuery,
-    reset, rows, shown, filtered } =
-    useDashboard(meters, readings, user);
+  const dashboard = useDashboard(meters, readings, user);
+  const { filter, setFilter, kind, setKind, query, setQuery, reset, rows, shown, filtered } = dashboard;
 
   if (!meters.length) {
     return (
@@ -201,14 +266,7 @@ export default function DashboardPage({ meters, readings, draft, user }) {
   return (
     <div className="reading-home">
       <header className="reading-head">
-        <div className="month-nav">
-          <div aria-live="polite">
-            <h1>{month.toLocaleDateString('ru-RU', { month: 'long' })} {month.getFullYear()}</h1>
-            <p>Снято <strong>{done} из {rows.length}</strong>{complete && ' · Обход завершён'}</p>
-          </div>
-          <button aria-label="Предыдущий месяц" onClick={() => shift(-1)}><ChevronLeft size={21} /></button>
-          <button aria-label="Следующий месяц" onClick={() => shift(1)}><ChevronRight size={21} /></button>
-        </div>
+        <MonthNav calendar={dashboard} done={done} total={rows.length} complete={complete} />
         <div className="journal-tools">
           <label className="kind-filter">
             <span aria-hidden="true">{kind ? typeLabel(kind) : 'Все ресурсы'}</span>
@@ -231,15 +289,18 @@ export default function DashboardPage({ meters, readings, draft, user }) {
         {filtered && (
           <div className="match-count">
             <span role="status">В списке {shown.length} из {rows.length}</span>
-            <button className="link" onClick={reset}>Сбросить</button>
+            {(filter || kind) && <button className="link" onClick={reset}>Сбросить фильтры</button>}
           </div>
         )}
         {groups.map(([status, label]) => (
           <TaskGroup key={status} status={status} label={label}
+            canFilter={Boolean(filter) || shown.some(row => row.status !== status)}
             rows={shown.filter(row => row.status === status)} filter={filter} setFilter={setFilter}
             admin={user?.role === 'admin'} draftId={draftId} />
         ))}
-        {!shown.length && <div className="empty" role="status">Таких приборов нет. Измените поиск или сбросьте фильтры.</div>}
+        {!shown.length && <div className="empty" role="status">
+          {query.trim() ? 'Ничего не нашли. Проверьте адрес или номер прибора.' : 'Нет приборов с такими фильтрами.'}
+        </div>}
       </section>
     </div>
   );

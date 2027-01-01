@@ -53,7 +53,7 @@ function encodeFrame(source, rect, onReady) {
   canvas.toBlob(onReady, 'image/jpeg', 0.94);
 }
 
-export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary, disabled, meter }) {
+export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary, disabled, meter, children }) {
   const dial = meter.display_mode === 'multi_dial';
   const framingHint = cameraGuide(meter);
   const [torch, setTorch] = useState(null);
@@ -173,7 +173,8 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
   );
 
   return (
-    <div className="capture-actions">
+    <div className="capture-actions" role="group" aria-label="Действия с фото">
+      {children}
       <Dialog.Root open={open} onOpenChange={next => {
         setStatus('opening');
         setOpen(next);
@@ -181,7 +182,7 @@ export function CameraCapture({ onFilesSelected, autoStart, hasImage, secondary,
         <Dialog.Trigger asChild>
           <Button disabled={disabled} variant={secondary ? 'secondary' : 'primary'}>
             <Camera size={19} />
-            {hasImage ? 'Переснять' : secondary ? 'Снять фото' : 'Сфотографировать'}
+            {hasImage ? 'Переснять' : 'Сфотографировать'}
           </Button>
         </Dialog.Trigger>
         <Dialog.Portal>

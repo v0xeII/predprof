@@ -1,31 +1,34 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { newestFirst, readingDay } from './utils';
 
 const statuses = ['check', 'missing', 'normal'];
 
-function latestMonth(meters, readings) {
-  const active = new Set(meters.map(meter => meter.id));
-  let latest = '';
-  for (const reading of readings) {
-    if (!active.has(reading.meter_id)) continue;
-    const day = readingDay(reading.reading_date);
-    if (day > latest) latest = day;
-  }
-  return (latest || readingDay()).slice(0, 7);
+function moscowMonth() {
+  return readingDay().slice(0, 7);
+}
+
+function offsetMonth(period, offset) {
+  const [year, month] = period.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return date.toISOString().slice(0, 7);
 }
 
 function monthlyRows(meters, readings, period) {
   const latest = new Map();
   const earlier = new Map();
+  const active = new Set(meters.map(meter => meter.id));
+  const months = new Set([period]);
   for (const reading of readings) {
+    if (!active.has(reading.meter_id)) continue;
     const month = readingDay(reading.reading_date).slice(0, 7);
+    months.add(month);
     if (month > period) continue;
     const records = month === period ? latest : earlier;
     const prev = records.get(reading.meter_id);
     if (!prev || newestFirst(reading, prev) < 0) records.set(reading.meter_id, reading);
   }
-  return meters.map(meter => {
+  const rows = meters.map(meter => {
     const reading = latest.get(meter.id);
     const status = !reading ? 'missing' : reading.anomalies?.length ? 'check' : 'normal';
     return { meter, reading, status, previous: reading ? null : earlier.get(meter.id) };
@@ -35,6 +38,12 @@ function monthlyRows(meters, readings, period) {
       ? newestFirst(a.reading, b.reading)
       : a.meter.location.localeCompare(b.meter.location, 'ru');
   });
+  // Сразу после смены месяца оставляем путь к отклонениям прошлого обхода.
+  const previousMonth = offsetMonth(period, -1);
+  const previousAlerts = latest.size ? 0 : rows.filter(({ previous }) =>
+    previous?.anomalies?.length && readingDay(previous.reading_date).startsWith(previousMonth)
+  ).length;
+  return { rows, months, previousMonth, previousAlerts };
 }
 
 export function useDashboard(meters, readings, user) {
@@ -46,10 +55,18 @@ export function useDashboard(meters, readings, user) {
   const current = pending?.key === location.key ? pending : location;
   const params = new URLSearchParams(current.search);
   const requested = params.get('month');
-  const period = useMemo(() => (
-    /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(requested) ? requested : latestMonth(meters, readings)
-  ), [requested, meters, readings]);
-  const month = new Date(period + '-01T12:00:00');
+  const [today, setToday] = useState(moscowMonth);
+  useEffect(() => {
+    function checkMonth() { setToday(moscowMonth()); }
+    const timer = window.setInterval(checkMonth, 60_000);
+    window.addEventListener('focus', checkMonth);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', checkMonth);
+    };
+  }, []);
+  const period = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(requested) && requested <= today
+    ? requested : today;
   const filter = statuses.includes(params.get('status')) ? params.get('status') : '';
   const kind = ['water', 'electricity'].includes(params.get('resource')) ? params.get('resource') : '';
 
@@ -73,14 +90,18 @@ export function useDashboard(meters, readings, user) {
   function setQuery(text) {
     update({ text });
   }
-  function shift(n) {
-    const date = new Date(month.getFullYear(), month.getMonth() + n, 1);
-    if (date.getFullYear() < 1000 || date.getFullYear() > 9999) return;
-    const monthKey = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+  function selectMonth(monthKey) {
+    if (monthKey < '1000-01' || monthKey > today) return;
     update({ monthKey, status: '' });
   }
 
-  const rows = useMemo(() => monthlyRows(meters, readings, period), [meters, readings, period]);
+  const { rows, months, previousMonth, previousAlerts } =
+    useMemo(() => monthlyRows(meters, readings, period), [meters, readings, period]);
+  const options = useMemo(() => {
+    const available = new Set(months);
+    for (let n = 0; n < 12; n++) available.add(offsetMonth(today, -n));
+    return [...available].filter(key => key <= today).sort().reverse();
+  }, [months, today]);
   const term = query.trim().toLocaleLowerCase('ru');
   const shown = useMemo(() => rows.filter(({ status, meter }) =>
     (!filter || status === filter) &&
@@ -90,7 +111,8 @@ export function useDashboard(meters, readings, user) {
     ))
   ), [rows, filter, kind, term]);
   return {
-    month, shift, query, setQuery, rows, shown,
+    period, today, options, selectMonth, shift: n => selectMonth(offsetMonth(period, n)),
+    query, setQuery, rows, shown, previousMonth, previousAlerts,
     filter, setFilter: status => update({ status }),
     kind, setKind: resource => update({ resource }),
     filtered: Boolean(filter || term || kind),

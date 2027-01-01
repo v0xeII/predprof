@@ -2,26 +2,36 @@ import { UnavailableMeter } from '../components/UnavailableMeter';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { ConsumptionChart } from '../components/ConsumptionChart';
-import { Camera, ChevronDown, Download } from 'lucide-react';
+import { Camera, ChevronDown, Clock3, Download, RotateCcw, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
 import { ReadingPhoto, BillingAction } from '../components/ReadingActions';
 import { readingsApi } from '../api/client';
 import { Button } from '../components/ui/Button';
-import { Badge } from '../components/ui/Badge';
-import { newestFirst, formatRuDate, formatRuNumber, needsWideReading, unitForType, typeLabel, displayModeLabel, readingDay } from '../lib/utils';
+import { ComparedNumber } from '../components/ComparedNumber';
+import { newestFirst, formatAddress, formatRuDate, needsWideReading, unitForType, typeLabel, displayModeLabel, readingDay } from '../lib/utils';
 
-const monthName = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', month: 'short' });
+const periodNames = {
+  period_too_short: 'короткий интервал',
+  period_too_long: 'долгий интервал',
+};
 
-function ReadingDate({ date }) {
-  const day = readingDay(date);
+function ReadingNotes({ reading }) {
   return (
-    <time dateTime={day}>
-      <span className="sr-only">{formatRuDate(date)}</span>
-      <span aria-hidden="true">
-        <b>{day.slice(-2)}</b>
-        {monthName.format(new Date(date)).replace('.', '')} {day.slice(0, 4)}
-      </span>
-    </time>
+    <div className="record-labels">
+      {reading.is_manual_override && (
+        <span>{reading.recognized_value == null ? 'Ручной ввод' : 'Ручная правка'}</span>
+      )}
+      {reading.anomalies?.map((issue) => {
+        const Icon = issue.anomaly_type === 'consumption_spike' ? TrendingUp
+          : issue.anomaly_type === 'decreasing_value' ? RotateCcw : Clock3;
+        return (
+          <span key={issue.anomaly_type} className="record-warning">
+            <Icon size={16} aria-hidden="true" />{issue.message}
+          </span>
+        );
+      })}
+      {reading.manual_comment && <span className="record-note">{reading.manual_comment}</span>}
+    </div>
   );
 }
 
@@ -47,6 +57,19 @@ function ArchivedHistory({ meter, settings }) {
   return <History meters={[meter]} readings={readings} settings={settings} />;
 }
 
+// Оставляем рядом с замером целый график или хотя бы заголовок таблицы.
+function focusReading(row) {
+  if (!row) return;
+  row.focus({ preventScroll: true });
+  const padding = getComputedStyle(document.documentElement);
+  const available = window.innerHeight - parseFloat(padding.scrollPaddingTop) - parseFloat(padding.scrollPaddingBottom);
+  const bottom = row.getBoundingClientRect().bottom;
+  const sections = row.closest('.history-page').querySelectorAll('.meter-plot, .records');
+  const context = [...sections].find(section => bottom - section.getBoundingClientRect().top <= available);
+  if (context) context.scrollIntoView?.({ block: 'start' });
+  else row.scrollIntoView?.({ block: 'center' });
+}
+
 function History({ meters = [], readings = [], settings, onDataChanged }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [exporting, setExporting] = useState(false);
@@ -66,10 +89,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
   useEffect(() => {
     if (!selected || !rowRef.current) return;
     // Шапка возвращает страницу наверх при смене раздела. Переходим к строке после этого.
-    const frame = requestAnimationFrame(() => {
-      rowRef.current?.focus({ preventScroll: true });
-      rowRef.current?.scrollIntoView?.({ block: 'center' });
-    });
+    const frame = requestAnimationFrame(() => focusReading(rowRef.current));
     return () => cancelAnimationFrame(frame);
   }, [selected, navigation]);
 
@@ -80,15 +100,13 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
       .map((r) => {
         const fullDate = formatRuDate(r.reading_date);
         const isSpike = r.anomalies?.some((a) => a.anomaly_type === 'consumption_spike');
-        const isPeriod = r.anomalies?.some(
-          (a) => a.anomaly_type === 'period_too_short' || a.anomaly_type === 'period_too_long',
-        );
+        const period = r.anomalies?.find(a => periodNames[a.anomaly_type]);
         return {
           id: r.id,
           fullDate,
           delta: r.consumption_delta,
           isSpike,
-          isPeriod,
+          period: period && periodNames[period.anomaly_type],
         };
       });
   }, [meterReadings]);
@@ -128,8 +146,9 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
   const dec = meter.decimal_digits ?? (meter.meter_type === 'electricity' ? 1 : 3);
   const unit = unitForType(meter.meter_type);
   const latest = meterReadings[0];
-  const measurement = value => value == null ? '—' : (
-    <>{formatRuNumber(value, dec)}{' '}<span className="measurement-unit">{unit}</span></>
+  const hasPeriods = chartData.some(row => row.delta != null);
+  const measurement = (value, reference) => value == null ? '—' : (
+    <><ComparedNumber value={value} reference={reference} decimals={dec} />{' '}<span className="measurement-unit">{unit}</span></>
   );
 
   return (
@@ -151,7 +170,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             ))}
           </select>
           <div className="history-address" aria-hidden="true">
-            {meter.location}
+            {formatAddress(meter.location)}
             <ChevronDown size={22} />
           </div>
           <small>
@@ -162,7 +181,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
         {meter.archived_at ? <Link className="link" to="/meters?archive=1">К архиву</Link> : (
           <Link className="history-camera" to={'/scan?meterId=' + meter.id + '&camera=1'}
             aria-label="Снять показания" title="Снять показания">
-            <Camera size={22} />
+            <Camera size={21} /><span>Снять показания</span>
           </Link>
         )}
       </div>
@@ -178,7 +197,7 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
           )}
         </div>
 
-        {!chartData.some(row => row.delta != null) ? (
+        {!hasPeriods ? (
           <div className="py-10 text-center text-[14px] text-muted">
             {meterReadings.length < 2 ? 'Для графика расхода нужно минимум два показания.' : 'После сброса расход появится со следующим замером.'}
           </div>
@@ -188,13 +207,13 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
             selected={selected} onSelect={id => setSearchParams({ meterId: meter.id, readingId: id })}
           />
         )}
-        {chartData.some(row => row.delta != null) && (
+        {hasPeriods && (
           <div className="plot-key">
-            <span><i />Расход</span>
-            {chartData.some(row => row.isSpike || row.isPeriod) && <span><i className="alert" />Отклонение</span>}
-            {thresholdValue != null && <span><i className="limit" />Порог для последнего замера
-              {' '}{thresholdValue.toLocaleString('ru-RU', { maximumFractionDigits: Math.min(dec + 4, 8) })} {unit}
-              {' '}(+{String(settings?.max_growth_percent ?? 50).replace('.', ',')}%)</span>}
+            {chartData.some(row => row.isSpike) && <span><TrendingUp size={16} />Рост выше порога</span>}
+            {chartData.some(row => row.period) && <span><Clock3 size={15} />Интервал вне нормы</span>}
+            {thresholdValue != null && <span><i className="limit" />Порог на {formatRuDate(latest.reading_date)}
+              {' · '}{thresholdValue.toLocaleString('ru-RU', { maximumFractionDigits: Math.min(dec + 4, 8) })} {unit}
+              {' '}(+{(settings?.max_growth_percent ?? 50).toLocaleString('ru-RU', {maximumFractionDigits: 8})}%)</span>}
           </div>
         )}
       </section>
@@ -213,46 +232,38 @@ function History({ meters = [], readings = [], settings, onDataChanged }) {
           <thead>
             <tr>
               <th scope="col">Дата</th>
-              <th scope="col">Сохранено</th>
-              <th scope="col">Расход</th>
-              <th scope="col" className="source-heading">Распознано</th>
+              <th scope="col" className="number-heading">Показание<small aria-hidden="true"> {unit}</small></th>
+              <th scope="col" className="number-heading">Расход<small aria-hidden="true"> {unit}</small></th>
+              <th scope="col" className="sr-only">Распознано</th>
               <th scope="col" className="sr-only">Статус</th>
-              <th scope="col" className="billing-heading">Биллинг</th>
+              <th scope="col" className="billing-heading">Действия</th>
             </tr>
           </thead>
           <tbody>
             {meterReadings.map((r) => (
               <tr key={r.id}
-                data-long={needsWideReading(r, dec) || undefined}
+                data-long={needsWideReading(r, dec) || needsWideReading({final_value: r.recognized_value}, dec) || undefined}
                 aria-current={r.id === selected ? 'true' : undefined}
                 ref={r.id === selected ? rowRef : null}
                 tabIndex={r.id === selected ? -1 : undefined}>
                 <td data-label="Дата" className="record-date">
-                  <ReadingDate date={r.reading_date} />
-                  <ReadingPhoto reading={r} meter={meter} />
-                </td>
-                <td data-label="Сохранено" className="record-value">{measurement(r.final_value)}</td>
-                <td data-label="Расход" className="record-delta">{measurement(r.consumption_delta)}</td>
-                <td data-label="Распознано" className="record-source">{measurement(r.recognized_value)}</td>
-                <td data-label="Статус" className="record-status">
-                  <div className="record-labels">
-                    {r.is_manual_override && <Badge tone="ultra" dot={false}>
-                      {r.recognized_value == null ? 'Ручной ввод' : 'Ручная правка'}
-                    </Badge>}
-                    {r.anomalies?.map((a, idx) => (
-                      <Badge key={idx} tone={a.severity === 'critical' ? 'danger' : 'warning'}>
-                        {a.message}
-                      </Badge>
-                    ))}
-                    {!r.is_manual_override && (!r.anomalies || r.anomalies.length === 0) && (
-                      <Badge tone="ok" dot={false}>Норма</Badge>
-                    )}
-                  </div>
-                  {r.manual_comment && (
-                    <div className="mt-1 text-[12px] text-muted">{r.manual_comment}</div>
+                  {r.id === selected && (
+                    <div className="record-meter">
+                      <strong>{formatAddress(meter.location)}</strong>
+                      <span>{typeLabel(meter.meter_type)} № {meter.serial_number}</span>
+                    </div>
                   )}
+                  <time dateTime={readingDay(r.reading_date)}>{formatRuDate(r.reading_date)}</time>
                 </td>
-                <td data-label="Биллинг" className="record-billing">
+                <td data-label="Показание" className="record-value">{measurement(r.final_value)}</td>
+                <td data-label="Расход" className="record-delta">{measurement(r.consumption_delta)}</td>
+                <td className={r.recognized_value != null && r.recognized_value !== r.final_value ? 'record-source' : 'sr-only'}>
+                  <span aria-hidden="true">Распознано</span>
+                  <span>{measurement(r.recognized_value, r.final_value)}</span>
+                </td>
+                <td className="record-status"><ReadingNotes reading={r} /></td>
+                <td className="record-actions">
+                  <ReadingPhoto reading={r} meter={meter} />
                   <BillingAction reading={r} meter={meter} onDataChanged={onDataChanged} />
                 </td>
               </tr>

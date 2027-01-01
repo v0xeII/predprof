@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Button } from './ui/Button';
 import { ResourceIcon } from './ui/Badge';
 import { Dialog, DialogContent } from './ui/Dialog';
-import { displayModeLabel, formatRuNumber, unitForType } from '../lib/utils';
+import { displayModeLabel, formatAddress, formatRuNumber, unitForType } from '../lib/utils';
 
 const EMPTY_FORM = {
   meter_type: 'water',
@@ -50,7 +50,7 @@ export function MeterFilters({ query, onQuery, type, onType }) {
           type="search"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
-          placeholder="Адрес, номер или владелец"
+          placeholder="Адрес, номер, владелец"
           aria-label="Поиск приборов"
           className="ui-input pl-10"
         />
@@ -96,7 +96,7 @@ export function MeterRow({ meter: m, archived, onEdit, onRemove }) {
       <Link className="device-name" to={'/history?meterId=' + m.id}>
         <ResourceIcon type={m.meter_type} />
         <div>
-          {m.location}
+          {formatAddress(m.location)}
           <small>
             № {m.serial_number} · {m.meter_type === 'water' ? 'Вода' : 'Электроэнергия'}
           </small>
@@ -119,11 +119,11 @@ export function MeterRow({ meter: m, archived, onEdit, onRemove }) {
             title="Снять показания"
             to={'/scan?meterId=' + m.id + '&camera=1'}
           >
-            <Camera />
+            <Camera /><span>Снять</span>
           </Link>
         )}
         <Link aria-label="История" title="История" to={'/history?meterId=' + m.id}>
-          <History />
+          <History /><span>История</span>
         </Link>
         {!archived && (
           <>
@@ -134,7 +134,7 @@ export function MeterRow({ meter: m, archived, onEdit, onRemove }) {
               data-testid="edit-meter-btn"
               onClick={() => onEdit(m)}
             >
-              <Pencil />
+              <Pencil /><span>Изменить</span>
             </button>
             <button
               type="button"
@@ -144,6 +144,7 @@ export function MeterRow({ meter: m, archived, onEdit, onRemove }) {
               onClick={() => onRemove(m)}
             >
               {m.readings_count ? <Archive /> : <Trash2 />}
+              <span>{m.readings_count ? 'В архив' : 'Удалить'}</span>
             </button>
           </>
         )}

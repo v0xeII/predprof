@@ -32,7 +32,9 @@ it('links chronological bars to the corresponding rows even when the table is re
   expect(bars[0].getAttribute('aria-label')).toContain('31.01.2026');
   expect(bars[1].getAttribute('aria-label')).toContain('16,000 м³');
   expect(bars[1].getAttribute('aria-label')).toContain('отклонение');
-  expect(screen.getByText(/Порог для последнего замера 15 м³/)).toBeTruthy();
+  expect(screen.getByText(/Порог на 08.03.2026 · 15 м³/)).toBeTruthy();
+  expect(bars[0].querySelector('.chart-limit')).toBeNull();
+  expect(bars[1].querySelector('.chart-limit')).not.toBeNull();
   fireEvent.keyDown(bars[0], {key: 'ArrowRight'});
   expect(document.activeElement).toBe(bars[1]);
   fireEvent.click(bars[0]);
@@ -51,7 +53,7 @@ it('keeps a zero, a reset and the first period after a reset distinct on the cha
   expect(bars[2].getAttribute('aria-label')).toContain('0,000 м³');
   expect(bars[3].getAttribute('aria-label')).toContain('сброс');
   expect(bars[4].getAttribute('aria-label')).toContain('0,001 м³');
-  expect(screen.queryByText(/Порог для последнего замера/)).toBeNull();
+  expect(screen.queryByText(/Порог на /)).toBeNull();
   fireEvent.click(bars[3]);
   const selected = view.container.querySelector('.history-data tr[aria-current="true"]');
   expect(selected.querySelector('td[data-label="Расход"]').textContent).toBe('—');
@@ -64,7 +66,7 @@ it('does not draw a threshold for a first reading or a zero base', () => {
   view.unmount();
   history([initial, reading(2, '2026-01-31', 100, 0), reading(3, '2026-02-28', 100, 0)]);
   expect(screen.getAllByRole('button', {name: /Открыть замер/})).toHaveLength(2);
-  expect(screen.queryByText(/Порог для последнего замера/)).toBeNull();
+  expect(screen.queryByText(/Порог на /)).toBeNull();
   expect(document.querySelector('.consumption-chart').innerHTML).not.toMatch(/NaN|Infinity/);
 });
 
@@ -76,4 +78,31 @@ it('distinguishes the same day and month in different Moscow years', () => {
   ]);
   expect(Array.from(view.container.querySelectorAll('.chart-date'), node => node.textContent))
     .toEqual(['31.12.2025', '31.12.2026']);
+});
+
+it('различает короткий интервал, рост, обе метки и обычный расход', () => {
+  const period = {anomaly_type: 'period_too_long', message: 'Прошло 36 дней'};
+  const early = {anomaly_type: 'period_too_short', message: 'Прошло 2 дня'};
+  const mixed = { ...last, anomalies: [...last.anomalies, period] };
+  history([initial, next, mixed, reading(4, '2026-03-10', 127, 1, [early]), reading(5, '2026-04-10', 143, 16, last.anomalies)]);
+  const bars = screen.getAllByRole('button', {name: /Открыть замер/});
+  expect(bars[0].querySelectorAll('svg')).toHaveLength(0);
+  expect(bars[1].querySelectorAll('svg')).toHaveLength(2);
+  expect(bars[1].getAttribute('aria-label')).toContain('рост расхода выше порога, долгий интервал');
+  expect(bars[2].getAttribute('aria-label')).toContain('короткий интервал');
+  expect(bars[2].getAttribute('aria-label')).not.toContain('рост');
+  expect(bars[3].getAttribute('aria-label')).not.toContain('интервал');
+  expect(screen.getByText('Интервал вне нормы')).toBeTruthy();
+  expect(screen.getByText('Рост выше порога')).toBeTruthy();
+});
+
+it('подчёркивает изменённую цифру в исходном числе, отличая её от сохранённой', () => {
+  const corrected = {...last, recognized_value: 125, is_manual_override: true};
+  const view = history([initial, next, corrected]);
+  const selected = view.container.querySelector('.history-data tbody tr');
+  expect(selected.querySelector('.record-value').textContent).toBe('126,000 м³');
+  expect(selected.querySelector('.record-source mark').textContent).toBe('5');
+  expect(selected.querySelector('.record-source').textContent).toContain('125,000 м³');
+  expect(selected.querySelector('.record-delta').textContent).toBe('16,000 м³');
+  expect(selected.querySelector('.record-value mark')).toBeNull();
 });

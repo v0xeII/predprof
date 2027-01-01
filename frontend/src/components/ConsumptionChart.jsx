@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Clock3, TrendingUp } from 'lucide-react';
 import { formatRuNumber } from '../lib/utils';
 
 // Верхняя граница покрывает все столбцы и порог. Нулевой ряд остаётся на оси.
@@ -52,7 +52,7 @@ export function ConsumptionChart({ data, threshold, decimals, unit, selected, on
     function resize() {
       if (!viewport.clientWidth) return;
       let minimum = viewport.clientWidth < 480 ? 54 : 80;
-      for (const label of viewport.querySelectorAll('strong, .chart-date')) {
+      for (const label of viewport.querySelectorAll('strong, .chart-period-key')) {
         minimum = Math.max(minimum, label.offsetWidth + 8);
       }
       const count = Math.min(data.length, Math.max(1, Math.floor(viewport.clientWidth / minimum)));
@@ -79,27 +79,32 @@ export function ConsumptionChart({ data, threshold, decimals, unit, selected, on
             <line key={level} x2="100%" y1={level + '%'} y2={level + '%'}
               stroke="var(--color-border)" />
           ))}
-          {threshold != null && (
-            <line x2="100%" y1={percent(4 * step - threshold)} y2={percent(4 * step - threshold)}
-              stroke="var(--color-reading)" strokeDasharray="4 4" strokeWidth="1.5" />
-          )}
         </svg>
         <div className="chart-scroll" ref={scroll} onScroll={event => showRange(event.currentTarget)}>
-          {data.map(row => {
-            const alert = row.isSpike || row.isPeriod;
+          {data.map((row, index) => {
             const reset = row.delta == null;
             const exact = reset ? 'сброс' : formatRuNumber(row.delta, decimals) + ' ' + unit;
-            const label = row.fullDate + ', ' + exact + (alert ? ', отклонение' : '');
+            const issues = [];
+            if (row.isSpike) issues.push('рост расхода выше порога');
+            if (row.period) issues.push(row.period);
+            const label = row.fullDate + ', ' + exact + (issues.length ? ', отклонение — ' + issues.join(', ') : '');
             return (
               <button type="button" className="chart-period" key={row.id}
                 aria-label={'Открыть замер ' + label} title={label}
                 aria-current={row.id === selected ? 'true' : undefined}
                 onKeyDown={navigateBar} onClick={() => onSelect(row.id)}>
-                <span className="chart-column" data-alert={alert} data-reset={reset}
+                <span className="chart-column" data-spike={row.isSpike} data-reset={reset}
                   style={{ height: percent(row.delta ?? 0) }}>
                   <strong>{reset ? 'Сброс' : formatRuNumber(row.delta, decimals)}</strong>
                 </span>
-                <span className="chart-date">{sameYear ? row.fullDate.slice(0, 5) : row.fullDate}</span>
+                {threshold != null && index === data.length - 1 && (
+                  <span className="chart-limit" aria-hidden="true" style={{ bottom: percent(threshold) }} />
+                )}
+                <span className="chart-period-key">
+                  <span className="chart-date">{sameYear ? row.fullDate.slice(0, 5) : row.fullDate}</span>
+                  {row.isSpike && <TrendingUp aria-hidden="true" size={15} />}
+                  {row.period && <Clock3 aria-hidden="true" size={14} />}
+                </span>
               </button>
             );
           })}

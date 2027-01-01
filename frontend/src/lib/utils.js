@@ -23,6 +23,11 @@ export function needsWideReading(reading, decimals) {
   );
 }
 
+// Не отрываем сокращения от номера при переносе адреса на следующую строку.
+export function formatAddress(address) {
+  return address?.replace(/(^|[\s,])((?:д|к|корп|стр|кв|оф)\.) +(?=\d)/giu, '$1$2\u00a0');
+}
+
 export function formatConfidence(score) {
   // Не округляем оценку распознавания до гарантированных ста процентов.
   return score > 0.99 && score < 1 ? 'выше 99%' : Math.round(score * 100) + '%';

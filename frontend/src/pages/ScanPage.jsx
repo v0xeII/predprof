@@ -15,6 +15,7 @@ import {
   newestFirst,
   readingDay,
   hasDraft,
+  formatAddress,
   formatConfidence,
   formatRuNumber,
   formatRuDate,
@@ -62,23 +63,34 @@ function fromResult(item, result, decimals) {
   };
 }
 
-function DigitHint({ item, whole }) {
+function DigitHint({ item, whole, correction }) {
   const mask = item.digit_hint;
   const digits = item.ok ? item.raw_digits : mask;
-  const positions = [...mask].flatMap((digit, i) => digit === '?' ? [i + 1] : []);
+  const original = [...mask].flatMap((digit, i) => digit === '?' ? [i + 1] : []);
+  // Сопоставляем разряды с учётом нулей в начале шкалы и после запятой.
+  const current = correction == null ? digits
+    : correction.toFixed(mask.length - whole).replace('.', '').padStart(mask.length, '0');
+  const positions = original.filter(p => digits[p - 1] === current[p - 1]);
   const spoken = [...digits].map(digit => digit === '?' ? 'неясно' : digit).join(', ');
   const marked = positions.length === 1 ? 'Отмечена позиция ' : 'Отмечены позиции ';
-  const label = 'Разряды слева направо. ' + spoken + '. ' + marked + positions.join(', ');
-  const message = positions.length === 1
+  const label = 'Разряды слева направо. ' + spoken + '.' + (positions.length ? ' ' + marked + positions.join(', ') : '');
+  let message = positions.length === 1
     ? 'Сверьте все цифры по фото, особенно подчёркнутую.'
     : 'Сверьте все цифры по фото, особенно подчёркнутые.';
+  if (!positions.length) {
+    const i = original[0] - 1;
+    const where = i === digits.length - 1 ? 'Последняя цифра' : 'Цифра на позиции ' + original[0];
+    message = original.length === 1
+      ? where + ' изменена с ' + digits[i] + ' на ' + current[i] + '.'
+      : 'Вы изменили все спорные цифры.';
+  }
   return (
     <div className="digit-hint">
       <span className="hint-value" role="img" aria-label={label}>
         {[...digits].map((digit, i) => (
           <span key={i}>
             {i === whole && ','}
-            {mask[i] === '?' ? <mark>{digit}</mark> : digit}
+            {positions.includes(i + 1) ? <mark>{digit}</mark> : digit}
           </span>
         ))}
       </span>
@@ -116,7 +128,7 @@ export default function ScanPage(props) {
             >
               <ResourceIcon type={meter.meter_type} />
               <div>
-                <strong>{meter.location}</strong>
+                <strong>{formatAddress(meter.location)}</strong>
                 <small>
                   <span>№ {meter.serial_number}</span>
                   <span>{typeLabel(meter.meter_type)}</span>
@@ -446,6 +458,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
   const showHint = item.digit_hint?.includes('?') &&
     item.digit_hint.length === meter.scale_digits + decimals &&
     (!item.ok || item.raw_digits?.length === item.digit_hint.length);
+  const photoTools = canPreview && queue.length === 1 && showHint;
   const compactStatus = queue.length === 1 && (item.pending || (item.ok && !showHint));
   const status = (
     <div className="result" role="status">
@@ -455,7 +468,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
           Распознаём цифры…
         </>
       ) : showHint ? (
-        <DigitHint item={item} whole={meter.scale_digits} />
+        <DigitHint item={item} whole={meter.scale_digits} correction={item.ok && manual ? value : null} />
       ) : item.ok ? (
         <>
           <Check size={18} />
@@ -493,7 +506,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         <div className="meter-switch">
           <ResourceIcon type={meter.meter_type} />
           <div>
-            <strong>{meter.location}</strong>
+            <strong>{formatAddress(meter.location)}</strong>
             <small>
               <span>№ {meter.serial_number}</span>
               <span>{typeLabel(meter.meter_type)}</span>
@@ -521,7 +534,7 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
         <div className="scan-body">
           <div className="capture-side">
             {hasImage && (
-              <div className="photo-area" data-cropped={item.crop ? true : undefined}>
+              <div className="photo-area" data-inline-tools={photoTools || undefined}>
                 <div className="scan-line">
                   {compactStatus ? (
                     status
@@ -567,15 +580,6 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                   </div>
                 )}
                 {!compactStatus && status}
-                {canPreview && !(isDemo && meter.display_mode === 'multi_dial') && (
-                  <ScaleCrop
-                    item={item}
-                    demo={isDemo}
-                    dial={meter.display_mode === 'multi_dial'}
-                    disabled={saving || item.pending}
-                    onCrop={replacePhoto}
-                  />
-                )}
                 {canReplaceFile && queue.length > 1 && (
                   <small>Выберите одно фото для замены. Остальные останутся в очереди.</small>
                 )}
@@ -591,16 +595,26 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
               secondary={reviewing}
               disabled={saving}
               meter={meter}
-            />
+            >
+              {canPreview && !(isDemo && meter.display_mode === 'multi_dial') && (
+                <ScaleCrop
+                  item={item}
+                  demo={isDemo}
+                  dial={meter.display_mode === 'multi_dial'}
+                  disabled={saving || item.pending}
+                  onCrop={replacePhoto}
+                />
+              )}
+            </CameraCapture>
           </div>
+          <ReadingField
+            autoFocus={state?.manualEntry === true && !item.file}
+            item={item}
+            meter={meter}
+            disabled={saving || item.pending}
+            onChange={(value) => update({ value, allowDecrease: false })}
+          />
           <div className="entry-side">
-            <ReadingField
-              autoFocus={state?.manualEntry === true && !item.file}
-              item={item}
-              meter={meter}
-              disabled={saving || item.pending}
-              onChange={(value) => update({ value, allowDecrease: false })}
-            />
             <div className="prior">
               <Link to={'/history?meterId=' + meter.id}
                 aria-label={last ? 'Предыдущее показание за ' + formatRuDate(last.reading_date) : 'История'}>
@@ -690,10 +704,12 @@ function ScanForm({ meters, readings, onDataChanged, draft }) {
                 {error}
               </div>
             )}
-            <Button type="submit" variant="primary" size="lg" disabled={!canSave}>
-              <Check size={19} />
-              {saving ? 'Сохраняем…' : retry ? 'Повторить отправку' : queue.length > 1 ? 'Сохранить и продолжить' : 'Сохранить показание'}
-            </Button>
+            <div className="scan-save">
+              <Button type="submit" variant="primary" size="lg" disabled={!canSave}>
+                {saving ? <LoaderCircle className="animate-spin" size={19} /> : <Check size={19} />}
+                {saving ? 'Сохраняем…' : retry ? 'Повторить отправку' : queue.length > 1 ? 'Сохранить и продолжить' : 'Сохранить показание'}
+              </Button>
+            </div>
           </div>
         </div>
       </form>

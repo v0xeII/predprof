@@ -31,10 +31,14 @@ it('opens an empty reading and only shows the demo scale after selecting a scena
   render(<MemoryRouter><ScanPage meters={[meter]} readings={[]} draft={draft} /></MemoryRouter>);
   expect(screen.queryByText('Учебная шкала')).toBeNull();
   expect(screen.getByLabelText('Показание, м³').value).toBe('');
+  expect(screen.getByPlaceholderText('Введите вручную')).toBe(screen.getByLabelText('Показание, м³'));
+  expect(screen.getByRole('button', { name: 'Сохранить показание' }).disabled).toBe(true);
   expect(screen.getByRole('button', { name: 'Сфотографировать' }).disabled).toBe(false);
   expect(screen.getByLabelText('Загрузить фото').multiple).toBe(true);
   fireEvent.change(screen.getByLabelText('Сценарий демо'), { target: { value: 'ok' } });
   expect(await screen.findByText('00000,000 м³')).toBeTruthy();
+  expect(screen.getByLabelText('Показание, м³').value).toBe('0,000');
+  expect(screen.getByRole('button', { name: 'Сохранить показание' }).disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Убрать снимок' }));
   expect(screen.queryByText('Учебная шкала')).toBeNull();
   expect(screen.getByLabelText('Показание, м³').value).toBe('');
@@ -104,7 +108,7 @@ it('replaces only the unreadable file and preserves adjacent photos and the manu
   expect(draft.current.queue[1]).toMatchObject({
     value: '111,000', comment: 'Переснял', date: '2026-01-31', recognition_id: '110.jpg',
   });
-  expect(screen.getByRole('button', {name: 'Увеличить снимок'})).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Увеличить снимок' }).textContent).toContain('Увеличить');
   expect(screen.getByText('Выделить шкалу')).toBeTruthy();
   select('Другое фото', file('100'), file('110'));
   expect(confirm).toHaveBeenCalledOnce();
@@ -112,10 +116,11 @@ it('replaces only the unreadable file and preserves adjacent photos and the manu
 });
 
 it.each([
-  [false, null, '', '00090,30?', '?'],
-  [true, 90.305, '90,305', '00090,305', '5'],
-])('marks uncertain digits without completing the reading or overwriting its original (ok=%s)',
-  async (ok, number, value, display, mark) => {
+  [false, null, '', '00090,30?', '?', '0009030?'],
+  [true, 90.305, '90,305', '00090,305', '5', '0009030?'],
+  [true, 90.305, '90,305', '00090,305', '3', '00090?0?'],
+])('marks uncertain digits without completing the reading or overwriting its original (case %#)',
+  async (ok, number, value, display, mark, mask) => {
     vi.stubGlobal('URL', class extends URL {
       static createObjectURL() { return 'blob:sample'; }
       static revokeObjectURL() {}
@@ -123,7 +128,7 @@ it.each([
     vi.spyOn(readingsApi, 'readPhotos').mockImplementation(async (_m, _files, _signal, receive) => {
       receive(0, {
         ok, recognized_value: number, raw_digits: ok ? '00090305' : null,
-        digit_hint: '0009030?', confidence: ok ? .99 : null,
+        digit_hint: mask, confidence: ok ? .99 : null,
       });
     });
     const save = vi.spyOn(readingsApi, 'create').mockResolvedValue({ id: 5 });
@@ -143,11 +148,23 @@ it.each([
     if (ok) {
       fireEvent.click(screen.getByRole('button', { name: 'Исправить' }));
       expect(document.activeElement).toBe(field);
-      expect([field.selectionStart, field.selectionEnd]).toEqual([5, 6]);
+      expect([field.selectionStart, field.selectionEnd]).toEqual(mark === '3' ? [3, 4] : [5, 6]);
       expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(mark);
     }
     fireEvent.change(field, { target: { value: '90,306' } });
     expect(hint.textContent).toBe(display);
+    if (mark === '5') {
+      expect(hint.querySelector('mark')).toBeNull();
+      expect(screen.getByText('Последняя цифра изменена с 5 на 6.')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Вернуть' }));
+      expect(field.value).toBe(value);
+      expect(hint.querySelector('mark').textContent).toBe('5');
+      expect(screen.getByText(/^Сверьте все цифры/)).toBeTruthy();
+      fireEvent.change(field, { target: { value: '90,306' } });
+    } else {
+      expect([...hint.querySelectorAll('mark')].map(node => node.textContent)).toEqual([mark]);
+      expect(screen.getByText(/^Сверьте все цифры/)).toBeTruthy();
+    }
     fireEvent.submit(field.form);
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0][0]).toMatchObject({
@@ -214,10 +231,10 @@ it('keeps unsaved dates and comments when a result arrives after the next photo 
 
 it('separates the original photo, corrected value and the failure to load a photo', () => {
   render(<ReadingPhoto meter={meter} reading={reading} />);
-  fireEvent.click(screen.getByLabelText('Открыть фото за 08.03.2026'));
+  fireEvent.click(screen.getByLabelText('Сверить с фото за 08.03.2026'));
   const dialog = within(screen.getByRole('dialog'));
-  expect(dialog.getByText(/125,000/)).toBeTruthy();
-  expect(dialog.getByText(/126,000/)).toBeTruthy();
+  const amounts = dialog.getAllByRole('definition').map(cell => cell.textContent);
+  expect(amounts).toEqual(expect.arrayContaining([expect.stringContaining('125,000'), expect.stringContaining('126,000')]));
   fireEvent.click(dialog.getByLabelText('Увеличить фото'));
   expect(dialog.getByLabelText('Уменьшить фото')).toBeTruthy();
   fireEvent.error(dialog.getByRole('img'));
@@ -231,7 +248,7 @@ it('requires confirmation for billing and keeps the failed operation available f
     .mockResolvedValue({ mode: 'mock' });
   const refresh = vi.fn();
   render(<BillingAction meter={meter} reading={reading} onDataChanged={refresh} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Проверить' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Тест биллинга' }));
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Запустить тест' }));
   expect(await screen.findByText('Ошибка приёмника')).toBeTruthy();

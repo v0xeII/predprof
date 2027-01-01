@@ -22,7 +22,9 @@ function mount(page) {
 
 it('counts each meter once per month and filters readings that need review', async () => {
   const readings = await readingsApi.listAll();
-  mount(<DashboardPage meters={DEMO_METERS.slice(0, 3)} readings={readings} />);
+  render(<MemoryRouter initialEntries={['/?month=2026-12']}>
+    <DashboardPage meters={DEMO_METERS.slice(0, 3)} readings={readings} />
+  </MemoryRouter>);
   expect(screen.getByText('3 из 3')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /На проверку/ }));
   const ledger = within(screen.getByRole('region', { name: 'Журнал показаний' }));
@@ -31,7 +33,7 @@ it('counts each meter once per month and filters readings that need review', asy
   expect(screen.queryByText(/Вавилова/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Предыдущий месяц' }));
   expect(ledger.getByText(/Вавилова/)).toBeTruthy();
-  expect(screen.queryByText(/Рост/)).toBeNull();
+  expect(screen.queryByText(/Расход вырос/)).toBeNull();
 });
 
 it('keeps the original and the corrected decimal value separately across tab changes', async () => {
